@@ -94,8 +94,11 @@
       <button class="lvlup-close" onclick="closeTraitModal()" aria-label="Close">✕</button>
     </div>
     <div style="padding:8px 16px 6px; flex-shrink:0; border-bottom:1px solid rgba(200,255,212,0.15); display:flex; flex-direction:column; gap:6px;">
-      <input type="text" id="trait-modal-search" class="pip-search" placeholder="SEARCH TRAITS BY NAME OR EFFECT..."
-        oninput="searchTraits(this.value)" style="width:100%; box-sizing:border-box;">
+      <div class="search-with-clear">
+        <input type="text" id="trait-modal-search" class="pip-search" placeholder="SEARCH TRAITS BY NAME OR EFFECT..."
+          oninput="searchTraits(this.value)" style="margin-bottom:0; flex:1;">
+        <button type="button" class="search-clear-btn" onclick="clearSearch('trait-modal-search', searchTraits)" aria-label="Clear search">✕</button>
+      </div>
       <div class="picker-sort-row">
         <span class="picker-sort-label">SORT:</span>
         <button class="picker-sort-btn active" id="tpick-sort-az"  onclick="setTraitPickerSort('az')">A–Z</button>
@@ -123,8 +126,11 @@
       <button class="lvlup-close" onclick="closeRewardPerkModal()" aria-label="Close">✕</button>
     </div>
     <div style="padding:8px 16px 6px; flex-shrink:0; border-bottom:1px solid rgba(255,208,128,0.15);">
-      <input type="text" id="reward-perk-search" class="pip-search" placeholder="SEARCH REWARD PERKS..."
-        oninput="searchRewardPerks(this.value)" style="width:100%; box-sizing:border-box;">
+      <div class="search-with-clear">
+        <input type="text" id="reward-perk-search" class="pip-search" placeholder="SEARCH REWARD PERKS..."
+          oninput="searchRewardPerks(this.value)" style="margin-bottom:0; flex:1;">
+        <button type="button" class="search-clear-btn" onclick="clearSearch('reward-perk-search', searchRewardPerks)" aria-label="Clear search">✕</button>
+      </div>
     </div>
     <div id="reward-perk-modal-grid" class="perk-picker-grid" style="flex:1; overflow-y:auto; padding:12px 16px;"></div>
   </div>
@@ -140,8 +146,11 @@
       <button class="lvlup-close" onclick="closeInternalizedModal()" aria-label="Close">✕</button>
     </div>
     <div style="padding:8px 16px 6px; flex-shrink:0; border-bottom:1px solid rgba(200,160,255,0.15);">
-      <input type="text" id="internalized-search" class="pip-search" placeholder="SEARCH INTERNALIZED TRAITS..."
-        oninput="searchInternalized(this.value)" style="width:100%; box-sizing:border-box;">
+      <div class="search-with-clear">
+        <input type="text" id="internalized-search" class="pip-search" placeholder="SEARCH INTERNALIZED TRAITS..."
+          oninput="searchInternalized(this.value)" style="margin-bottom:0; flex:1;">
+        <button type="button" class="search-clear-btn" onclick="clearSearch('internalized-search', searchInternalized)" aria-label="Clear search">✕</button>
+      </div>
     </div>
     <div id="internalized-modal-grid" class="perk-picker-grid" style="flex:1; overflow-y:auto; padding:12px 16px;"></div>
   </div>
@@ -276,8 +285,8 @@
     <div class="modal-box" style="max-width:640px; width:94vw; max-height:86vh; overflow-y:auto; border-color:rgba(255,90,50,0.6);">
         <div class="modal-title" style="color:#ff6030;">☢ HARDERCORE RULES</div>
         <div style="font-size:0.74em; color:#ff9060; margin:10px 0 8px; line-height:1.5;">
-            Hardercore is enabled once on a clean empty sheet and stays locked for that character sheet.
-            Reset to an empty sheet to start a normal build.
+            Hardercore is enabled on a clean empty sheet. You can turn it back off any time before level 2;
+            once you reach level 2 it stays locked for that character sheet.
         </div>
         <div class="hc-rules-section">ENFORCED BY THE PLANNER</div>
         <ul class="hc-rules-list">
@@ -438,17 +447,24 @@
         <div style="font-size:0.75em; color:var(--pip-color); margin:8px 0 4px;">
             Save, load, and manage multiple character builds
         </div>
-        <div style="font-size:0.7em; color:rgba(96,208,255,0.6); margin-bottom:12px;">
-            <span id="builds-count-display">0 saved builds</span> • Saved builds persist even when you reset/nuke
+        <div style="display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; font-size:0.7em; color:rgba(96,208,255,0.6); margin-bottom:12px;">
+            <div><span id="builds-count-display">0 saved builds</span> • Saved builds persist even when you reset/nuke</div>
+            <label class="bm-sort-label">SORT:
+                <select id="builds-sort" class="bm-sort-select" onchange="_buildsSort=this.value;renderBuildsManager()">
+                    <option value="date">DATE</option>
+                    <option value="name">NAME</option>
+                    <option value="level">LEVEL</option>
+                </select>
+            </label>
         </div>
         <div id="builds-list" style="max-height:400px; overflow-y:auto; margin-bottom:12px;"></div>
-        <div style="display:flex; gap:10px; justify-content:space-between; padding-top:10px; border-top:1px solid rgba(var(--pip-rgb),0.15); flex-wrap:wrap;">
+        <div class="bm-footer">
             <button class="action-btn" onclick="saveCurrentBuild()" style="border-color:#60d0ff; color:#60d0ff;">💾 SAVE CURRENT BUILD</button>
-            <div style="display:flex; gap:10px;">
-                <button class="action-btn cmp-open-btn" onclick="openCompareModal()" style="border-color:#ffd860; color:#ffd860;">⚖ COMPARE</button>
-                <button class="action-btn" onclick="clearAllSavedBuilds()" style="border-color:rgba(255,80,80,0.4); color:rgba(255,80,80,0.8); font-size:0.7rem;">🗑️ CLEAR ALL</button>
-                <button class="action-btn" onclick="closeBuildManager()">CLOSE</button>
-            </div>
+            <button class="action-btn bm-util-btn" onclick="exportAllBuilds()" style="border-color:#c0a0ff; color:#c0a0ff;">📦 EXPORT ALL</button>
+            <button class="action-btn bm-util-btn" onclick="importAllBuilds()" style="border-color:#c0a0ff; color:#c0a0ff;">📂 IMPORT BACKUP</button>
+            <button class="action-btn cmp-open-btn" onclick="openCompareModal()" style="border-color:#ffd860; color:#ffd860;">⚖ COMPARE</button>
+            <button class="action-btn" onclick="clearAllSavedBuilds()" style="border-color:rgba(255,80,80,0.4); color:rgba(255,80,80,0.8);">🗑️ CLEAR ALL</button>
+            <button class="action-btn" onclick="closeBuildManager()">CLOSE</button>
         </div>
     </div>
 </div>
@@ -466,6 +482,7 @@
         <textarea id="share-sheet-text" class="share-sheet-textarea" readonly spellcheck="false"></textarea>
         <div style="display:flex; gap:8px; justify-content:flex-end; margin-top:10px; flex-wrap:wrap;">
             <button class="action-btn" onclick="printShareSheet()" style="font-size:0.72rem;">🖨 PRINT</button>
+            <button class="action-btn" onclick="copyDiscordShare()" style="border-color:#c0a0ff; color:#c0a0ff; font-size:0.72rem;">💬 COPY FOR DISCORD</button>
             <button class="action-btn" onclick="copyShareSheet()" style="border-color:var(--pip-color); color:var(--pip-color); font-size:0.72rem;">📋 COPY TEXT</button>
             <button class="action-btn" onclick="closeShareSheet()">CLOSE</button>
         </div>
@@ -481,16 +498,19 @@
         </div>
         <div class="compare-controls">
             <label class="cmp-select-label">LEFT
-                <select id="compare-left" class="cmp-select" onchange="renderCompare()"></select>
+                <select id="compare-left" class="cmp-select" onchange="_compareLastSide='left';renderCompare()"></select>
             </label>
+            <button class="cmp-util-btn" onclick="swapCompareSides()" title="SWAP LEFT AND RIGHT">⇄ SWAP</button>
             <label class="cmp-select-label">RIGHT
-                <select id="compare-right" class="cmp-select" onchange="renderCompare()"></select>
+                <select id="compare-right" class="cmp-select" onchange="_compareLastSide='right';renderCompare()"></select>
             </label>
             <label class="cmp-diffs-label">
                 <input type="checkbox" id="compare-diffs-only" onchange="renderCompare()"> DIFFS ONLY
             </label>
+            <button class="cmp-util-btn" onclick="importCompareFile()" title="COMPARE AGAINST A .nsbuild FILE WITHOUT LOADING IT">📂 IMPORT FILE</button>
         </div>
         <div id="compare-summary" class="compare-summary"></div>
+        <div id="compare-side-stats" class="compare-side-stats"></div>
         <div id="compare-body" class="compare-body"></div>
         <div style="display:flex; justify-content:flex-end; margin-top:12px;">
             <button class="action-btn" onclick="closeCompareModal()">CLOSE</button>
@@ -628,7 +648,6 @@
                 </div>
                 <button id="undo-btn" onclick="undoLastAction()" title="NOTHING TO UNDO" disabled>↩ UNDO</button>
                 <button onclick="purgeMemory()" class="nuke-btn" aria-label="Reset current build" title="RESET CURRENT BUILD (Saved builds in Build Manager will be preserved)">☢</button>
-                <button id="mobile-preview-btn" class="mobile-preview-btn" onclick="toggleMobilePreview()" title="PREVIEW THE MOBILE LAYOUT IN A PHONE FRAME">📱 MOBILE VIEW</button>
             </div>
         </div>
         <!-- Banners sit BELOW header bar, inside main-panel -->
@@ -771,6 +790,10 @@
         </div>
 
         <div id="tab-prog" class="tab-content scroll-v" style="display:none;">
+            <div class="search-with-clear" style="margin-bottom:10px;">
+                <input type="text" id="my-traits-search" class="pip-search" placeholder="FILTER YOUR TRAITS & REWARD PERKS..." oninput="filterChosenTraits()" style="margin-bottom:0; flex:1;">
+                <button type="button" class="search-clear-btn" onclick="clearSearch('my-traits-search', filterChosenTraits)" aria-label="Clear search">✕</button>
+            </div>
 
             <!-- STARTING TRAITS -->
             <div class="prog-section-label plab-trait">
@@ -825,7 +848,10 @@
         <!-- PERK LEVEL UP BANNER (kept here, shown above tab content) -->
         <div id="tab-perks" class="tab-content scroll-v" style="display:none;">
             <div class="perks-controls">
-                <input type="text" id="perk-search-bar" class="pip-search" placeholder="SEARCH ALL PERKS..." oninput="searchPerks()" style="margin-bottom:0; flex:1;">
+                <div class="search-with-clear" style="flex:1;">
+                    <input type="text" id="perk-search-bar" class="pip-search" placeholder="SEARCH ALL PERKS..." oninput="searchPerks()" style="margin-bottom:0; flex:1;">
+                    <button type="button" class="search-clear-btn" onclick="clearSearch('perk-search-bar', searchPerks)" aria-label="Clear search">✕</button>
+                </div>
                 <button id="toggle-eligible" class="sort-btn" onclick="toggleEligibleFilter()" title="Show only perks you currently qualify for">ELIGIBLE ONLY</button>
                 <button id="force-main-perks" class="sort-btn" onclick="toggleForceEnable()" title="Allow taking ANY perk regardless of requirements">⚡ FORCE ENABLE</button>
             </div>
@@ -1054,29 +1080,6 @@
                 </div>
             </div>
             <div id="vault-lockdown-engaged" style="display:none;">⚠ LOCKDOWN ACTIVE — GOOD LUCK, DWELLER ⚠</div>
-        </div>
-    </div>
-
-    <!-- MOBILE LAYOUT PREVIEW (desktop only — phone-sized iframe) -->
-    <div id="mobile-preview-overlay" class="mobile-preview-overlay" style="display:none;" onclick="if(event.target===this) toggleMobilePreview()">
-        <div class="mobile-preview-shell">
-            <div class="mobile-preview-toolbar">
-                <span class="mobile-preview-title">📱 MOBILE LAYOUT PREVIEW <span class="mobile-preview-note">CHANGES NOT SAVED</span></span>
-                <div class="mobile-preview-sizes" role="group" aria-label="Device size presets">
-                    <button class="mp-size-btn active" data-w="360" data-h="800" onclick="setMobilePreviewSize(this)" title="Compact phone / foldable cover screen">360<small>PHONE</small></button>
-                    <button class="mp-size-btn" data-w="390" data-h="844" onclick="setMobilePreviewSize(this)" title="Standard modern phone">390<small>PHONE</small></button>
-                    <button class="mp-size-btn" data-w="430" data-h="932" onclick="setMobilePreviewSize(this)" title="Large phone / Pro Max">430<small>LARGE</small></button>
-                    <button class="mp-size-btn" data-w="720" data-h="900" onclick="setMobilePreviewSize(this)" title="Unfolded foldable (portrait)">720<small>FOLD</small></button>
-                    <button class="mp-size-btn" data-w="820" data-h="1180" onclick="setMobilePreviewSize(this)" title="Tablet (portrait)">820<small>TABLET</small></button>
-                    <button class="mp-size-btn" data-w="1024" data-h="768" onclick="setMobilePreviewSize(this)" title="Tablet / foldable (landscape)">1024<small>LAND</small></button>
-                </div>
-                <button class="mp-tool-btn" onclick="syncMobilePreviewBuild()" title="PUSH YOUR CURRENT BUILD INTO THE PREVIEW">⟳ SYNC BUILD</button>
-                <button class="mp-tool-btn" onclick="reloadMobilePreview()">⟳ RELOAD</button>
-                <button class="mp-tool-btn mp-close" onclick="toggleMobilePreview()">✕ CLOSE</button>
-            </div>
-            <div class="mobile-preview-device" id="mobile-preview-device">
-                <iframe id="mobile-preview-frame" title="Mobile layout preview" src="about:blank"></iframe>
-            </div>
         </div>
     </div>
 

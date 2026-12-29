@@ -8324,69 +8324,6 @@ body.theme-vault-lockdown::after {
 .cmp-empty { color: rgba(255,255,255,0.3) !important; }
 
 /* ═══════════════════════════════════════════════════════════════════════
-   DESKTOP MOBILE-LAYOUT PREVIEW (phone-frame iframe)
-   ═══════════════════════════════════════════════════════════════════════ */
-.mobile-preview-btn {
-    border: 1px solid rgba(var(--pip-rgb,40,255,40),0.45) !important;
-    padding: 0 12px !important;
-    font-size: 0.75rem !important;
-    letter-spacing: 0.08em;
-    font-weight: bold;
-    white-space: nowrap;
-    cursor: pointer;
-    min-height: 32px;
-}
-.mobile-preview-btn:hover { background: rgba(var(--pip-rgb,40,255,40),0.12); }
-.mobile-preview-overlay {
-    position: fixed; inset: 0; z-index: 9000;
-    background: rgba(0,0,0,0.82);
-    backdrop-filter: blur(4px);
-    display: flex; align-items: center; justify-content: center;
-    padding: 16px;
-}
-.mobile-preview-shell {
-    display: flex; flex-direction: column; align-items: center;
-    max-height: 100%; max-width: 100%; gap: 10px;
-}
-.mobile-preview-toolbar {
-    display: flex; align-items: center; flex-wrap: wrap; justify-content: center;
-    gap: 10px; padding: 8px 14px;
-    background: var(--pip-bg-2);
-    border: 1px solid rgba(var(--pip-rgb,40,255,40),0.3);
-    font-size: 0.8rem; letter-spacing: 0.08em;
-}
-.mobile-preview-title { font-weight: bold; }
-.mobile-preview-note {
-    opacity: 0.55; font-size: 0.72rem; margin-left: 8px; letter-spacing: 0.04em;
-}
-.mobile-preview-sizes { display: flex; gap: 4px; }
-.mp-size-btn, .mp-tool-btn {
-    border: 1px solid rgba(var(--pip-rgb,40,255,40),0.35) !important;
-    padding: 6px 10px !important;
-    min-height: 34px; font-size: 0.78rem !important;
-    cursor: pointer; letter-spacing: 0.06em;
-}
-.mp-size-btn.active, .mp-size-btn:hover, .mp-tool-btn:hover {
-    background: var(--pip-color) !important; color: #000 !important;
-}
-.mp-size-btn small {
-    font-size: 0.65rem; opacity: 0.65; margin-left: 4px; letter-spacing: 0.04em;
-}
-.mp-size-btn.active small { opacity: 0.85; }
-.mp-close { border-color: rgba(255,90,70,0.55) !important; color: #ff8a70 !important; }
-.mp-close:hover { background: #ff3b28 !important; color: #000 !important; }
-.mobile-preview-device {
-    width: 390px; max-width: 100%;
-    height: min(844px, calc(100vh - 90px));
-    border: 8px solid #1c2420;
-    border-radius: 22px;
-    box-shadow: 0 0 0 1px rgba(255,255,255,0.12), 0 20px 60px rgba(0,0,0,0.8);
-    overflow: hidden; background: #000;
-    transition: width 0.18s ease;
-}
-#mobile-preview-frame { width: 100%; height: 100%; border: none; display: block; }
-
-/* ═══════════════════════════════════════════════════════════════════════
    MOBILE / FOLDABLE / TABLET READABILITY REVAMP — ALL TABS  (<= 1024px)
    Appended last so every tab shares one consistent type/touch/card system.
    Covers closed phones, unfolded foldables, and portrait/landscape tablets.
@@ -8478,7 +8415,6 @@ body.theme-vault-lockdown::after {
     .lockdown-badge { font-size: 0.85rem !important; padding: 6px 10px !important; }
     #undo-btn { min-width: 110px; }
     .nuke-btn { min-width: 56px; }
-    #mobile-preview-btn { display: none !important; }
     .mobile-bottom-nav {
         height: calc(64px + env(safe-area-inset-bottom, 0px));
         padding: 0 4px env(safe-area-inset-bottom, 0px);
@@ -8775,4 +8711,124 @@ body.theme-vault-lockdown::after {
     white-space: nowrap;
     width: auto;
     flex: 0 0 auto;
+}
+
+/* COMPARE upgrades — swap, import, quick stats, collapsible sections */
+.cmp-util-btn {
+    border: 1px solid rgba(255,216,96,0.45);
+    background: rgba(255,216,96,0.06);
+    color: #ffd860;
+    font-family: var(--font-main, monospace);
+    font-size: 0.74rem;
+    font-weight: bold;
+    letter-spacing: 0.06em;
+    padding: 8px 12px;
+    min-height: 40px;
+    cursor: pointer;
+    white-space: nowrap;
+}
+.cmp-util-btn:hover { background: rgba(255,216,96,0.16); }
+.compare-side-stats {
+    display: grid; grid-template-columns: 1fr 1fr; gap: 8px;
+    font-size: 0.72rem; letter-spacing: 0.06em; color: rgba(200,255,210,0.72);
+    margin-bottom: 10px;
+}
+.compare-side-stats div {
+    padding: 4px 8px;
+    background: rgba(var(--pip-rgb),0.05);
+    border-left: 2px solid rgba(var(--pip-rgb),0.4);
+}
+.cmp-section {
+    display: flex; align-items: center; gap: 6px;
+    width: 100%; text-align: left;
+    font-family: var(--font-main, monospace);
+    cursor: pointer;
+    border-top: 0; border-right: 0; border-bottom: 0;
+    min-height: 36px;
+}
+.cmp-section:hover { background: rgba(var(--pip-rgb),0.14); }
+.cmp-caret { display: inline-block; flex: 0 0 auto; transition: transform 0.15s; }
+.cmp-sec-title { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+.cmp-section.collapsed .cmp-caret { transform: rotate(-90deg); }
+.cmp-sec-count {
+    margin-left: auto; font-size: 0.68rem; letter-spacing: 0.06em;
+    opacity: 0.65; white-space: nowrap;
+}
+@media (max-width: 1024px) {
+    .cmp-util-btn { min-height: 44px; font-size: 0.78rem !important; }
+    .cmp-section { min-height: 44px; }
+    .compare-side-stats { font-size: 0.78rem; }
+}
+
+/* BUILD MANAGER upgrades — sort, backup, rename, preview badges */
+.bm-sort-label { display: flex; align-items: center; gap: 6px; letter-spacing: 0.08em; }
+.bm-sort-select {
+    background: rgba(0,0,0,0.6); color: var(--pip-color);
+    border: 1px solid rgba(96,208,255,0.4); border-radius: 2px;
+    padding: 6px 8px; min-height: 36px;
+    font-family: var(--font-main, monospace); font-size: 0.78rem;
+}
+.bm-util-btn { font-size: 0.72rem !important; }
+.build-hc-badge {
+    background: #ff3b28; color: #0d0202; padding: 1px 5px;
+    font-size: 0.68rem; font-weight: bold; margin-left: 6px; letter-spacing: 0.05em;
+}
+@media (max-width: 1024px) {
+    .bm-sort-select { min-height: 44px; font-size: 0.85rem !important; }
+    .bm-util-btn { min-height: 44px; font-size: 0.78rem !important; }
+    .build-item { flex-direction: column; align-items: stretch; gap: 8px; }
+    .build-actions { flex-wrap: wrap; }
+    .build-action-btn { min-height: 44px; padding: 6px 10px; font-size: 0.78rem; }
+}
+
+/* BUILD MANAGER — one consistent button size and font everywhere inside */
+#build-manager-modal button {
+    font-family: var(--font-main, monospace) !important;
+    font-size: 0.78rem !important;
+    font-weight: bold !important;
+    letter-spacing: 0.04em !important;
+    line-height: 1.2;
+    height: 36px;
+    min-height: 36px !important;
+    padding: 6px 10px !important;
+    white-space: nowrap;
+}
+#build-manager-modal .build-actions {
+    display: grid; grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 6px; flex: 0 0 auto;
+}
+#build-manager-modal .build-actions .build-action-btn { width: 100%; margin: 0; }
+#build-manager-modal .bm-footer {
+    display: flex; gap: 8px; flex-wrap: wrap;
+    padding-top: 10px; border-top: 1px solid rgba(var(--pip-rgb),0.15);
+}
+#build-manager-modal .bm-footer > button { flex: 1 1 150px; width: auto; margin: 0; }
+@media (max-width: 1024px) {
+    #build-manager-modal button {
+        height: 44px; min-height: 44px !important;
+        font-size: 0.82rem !important; padding: 8px 10px !important;
+    }
+    #build-manager-modal .build-actions { width: 100%; }
+    #build-manager-modal .bm-footer > button { flex: 1 1 calc(50% - 4px); }
+}
+
+/* Hardercore before level 2 — still switchable back to normal */
+.hardercore-toggle.hc-undoable {
+    text-decoration: underline dotted rgba(255,140,100,0.7);
+    text-underline-offset: 3px;
+}
+
+/* SEARCH polish — clear button beside every search box */
+.search-with-clear { display: flex; align-items: stretch; gap: 4px; width: 100%; min-width: 0; }
+.search-with-clear .pip-search { min-width: 0; margin-bottom: 0; }
+.search-clear-btn {
+    flex: 0 0 auto; min-width: 40px; min-height: 40px;
+    border: 1px solid rgba(255,255,255,0.2);
+    background: rgba(255,255,255,0.04); color: rgba(255,255,255,0.7);
+    font-family: var(--font-main, monospace); font-size: 0.8rem;
+    cursor: pointer;
+}
+.search-clear-btn:hover { border-color: var(--pip-color); color: var(--pip-color); }
+@media (max-width: 1024px) {
+    .search-clear-btn { min-width: 44px; min-height: 44px; font-size: 0.9rem !important; }
 }

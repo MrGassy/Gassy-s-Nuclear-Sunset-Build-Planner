@@ -19,60 +19,6 @@ function progressiveReveal(container) {
 }
 
 
-/* --- MOBILE PREVIEW MODE ---
- * A desktop-only phone-frame preview loads this same page with ?mobilepreview=1
- * so the real stacked @media rules apply natively. Reads stay enabled (so the
- * preview inherits the active theme and saved-build list), but every
- * localStorage write is neutralised so inspecting or testing the layout can
- * never overwrite the main window's build or preferences. The parent pushes
- * its current in-memory build into the frame via postMessage.
- */
-const MOBILE_PREVIEW = new URLSearchParams(window.location.search).has('mobilepreview');
-const PREVIEW_TARGET_ORIGIN = window.location.origin === 'null' ? '*' : window.location.origin;
-
-if (MOBILE_PREVIEW) {
-    // Neutralise writes at the Storage prototype so every persistence path in
-    // the app (autosave, themes, saved builds, collapsed sections, notes,
-    // purgeMemory) is covered without touching a dozen call sites. Reads still
-    // work, so the preview inherits the main window's theme and saved builds.
-    try {
-        Storage.prototype.setItem = function () {};
-        Storage.prototype.removeItem = function () {};
-        Storage.prototype.clear = function () {};
-    } catch (e) {
-        try {
-            localStorage.setItem = function () {};
-            localStorage.removeItem = function () {};
-            localStorage.clear = function () {};
-        } catch (e2) {}
-    }
-    window.addEventListener('message', (e) => {
-        if (window.location.origin !== 'null' && e.origin !== window.location.origin) return;
-        const msg = e.data;
-        if (!msg || msg.type !== 'NS_PREVIEW_SYNC') return;
-        try {
-            const clean = sanitizeImport(msg.build);
-            if (!clean) return;
-            hydrate(clean);
-            if (msg.tab && document.getElementById('tab-' + msg.tab)) showTab(msg.tab);
-            const status = document.getElementById('sync-status');
-            if (status) status.innerText = 'V_PREVIEW_SYNCED';
-        } catch (err) {
-            console.warn('Mobile preview sync failed:', err);
-        }
-    });
-    try { window.parent.postMessage({ type: 'NS_PREVIEW_READY' }, PREVIEW_TARGET_ORIGIN); } catch (e) {}
-}
-
-window.addEventListener('message', (e) => {
-    if (MOBILE_PREVIEW) return;
-    if (window.location.origin !== 'null' && e.origin !== window.location.origin) return;
-    const msg = e.data;
-    if (!msg || msg.type !== 'NS_PREVIEW_READY') return;
-    const frame = document.getElementById('mobile-preview-frame');
-    if (frame && e.source === frame.contentWindow) syncMobilePreviewBuild();
-});
-
 /* --- BUILD CONSTANTS ---
  * Named constants for the magic strings used throughout the codebase.
  * Comparing against a named constant instead of a string literal makes typos a
@@ -2018,7 +1964,6 @@ function showTab(t) {
         }
     }
     
-    scheduleMobilePreviewSync();
     nsAudio.click();
 }
 
@@ -2027,72 +1972,6 @@ function toggleMobileMore() {
     const sheet = document.getElementById('mobile-more-sheet');
     if (!sheet) return;
     sheet.style.display = sheet.style.display === 'none' ? 'flex' : 'none';
-}
-
-/* ===== DESKTOP MOBILE-LAYOUT PREVIEW ===== */
-let _mobilePreviewOpen = false;
-let _previewSyncTimer = null;
-
-// Push the parent's live in-memory build and active tab into the iframe.
-function syncMobilePreviewBuild() {
-    if (MOBILE_PREVIEW || !_mobilePreviewOpen) return;
-    const frame = document.getElementById('mobile-preview-frame');
-    if (!frame || !frame.contentWindow) return;
-    try {
-        frame.contentWindow.postMessage({
-            type: 'NS_PREVIEW_SYNC',
-            build: collectData(),
-            tab: _activeTab
-        }, PREVIEW_TARGET_ORIGIN);
-    } catch (e) {
-        console.warn('Mobile preview sync failed:', e);
-    }
-}
-
-function scheduleMobilePreviewSync() {
-    if (MOBILE_PREVIEW || !_mobilePreviewOpen) return;
-    clearTimeout(_previewSyncTimer);
-    _previewSyncTimer = setTimeout(syncMobilePreviewBuild, 200);
-}
-
-function toggleMobilePreview() {
-    if (MOBILE_PREVIEW) return;
-    const overlay = document.getElementById('mobile-preview-overlay');
-    const frame = document.getElementById('mobile-preview-frame');
-    if (!overlay || !frame) return;
-    _mobilePreviewOpen = !_mobilePreviewOpen;
-    if (_mobilePreviewOpen) {
-        if (!frame.getAttribute('src') || frame.getAttribute('src') === 'about:blank') {
-            frame.src = location.pathname + '?mobilepreview=1';
-        } else {
-            // Frame already loaded — sync immediately and again on NS_PREVIEW_READY
-            syncMobilePreviewBuild();
-        }
-        overlay.style.display = 'flex';
-    } else {
-        overlay.style.display = 'none';
-    }
-}
-function setMobilePreviewSize(btn) {
-    if (!btn) return;
-    const w = parseInt(btn.dataset.w, 10);
-    const h = parseInt(btn.dataset.h, 10);
-    const device = document.getElementById('mobile-preview-device');
-    if (device && w > 0) {
-        device.style.width = w + 'px';
-        device.style.height = h > 0 ? `min(${h}px, calc(100vh - 90px))` : '';
-    }
-    document.querySelectorAll('.mp-size-btn').forEach(b => b.classList.remove('active'));
-    btn.classList.add('active');
-}
-// Legacy width-only helper — resolves the matching preset's height too
-function setMobilePreviewWidth(w, btn) {
-    const match = document.querySelector(`.mp-size-btn[data-w="${w}"]`);
-    setMobilePreviewSize(match || btn);
-}
-function reloadMobilePreview() {
-    const frame = document.getElementById('mobile-preview-frame');
-    if (frame) frame.src = location.pathname + '?mobilepreview=1&_r=' + Date.now();
 }
 
 /* Build Summary Drawer (Tablet/Laptop) */
@@ -2398,6 +2277,25 @@ const searchRewardPerks  = debounceSearch((v) => renderRewardPerkGrid(v));
 const searchInternalized = debounceSearch((v) => renderInternalizedGrid(v));
 const searchImplants     = debounceSearch((v) => renderImplantModalGrid(v));
 const searchCompanions   = debounceSearch(() => renderCompanionModal());
+
+function clearSearch(inputId, fn) {
+    const el = document.getElementById(inputId);
+    if (!el) return;
+    el.value = '';
+    if (typeof fn === 'function') fn('');
+    el.focus();
+}
+
+function filterChosenTraits() {
+    const q = (document.getElementById('my-traits-search')?.value || '').toUpperCase().trim();
+    ['starting-traits-list', 'level-up-traits-list', 'reward-perks-list', 'internalized-traits-list'].forEach(id => {
+        const box = document.getElementById(id);
+        if (!box) return;
+        Array.from(box.children).forEach(el => {
+            el.style.display = (!q || (el.textContent || '').toUpperCase().includes(q)) ? '' : 'none';
+        });
+    });
+}
 
 function renderAllPerks() {
     beginBonusCache();
@@ -3331,25 +3229,55 @@ function confirmHardercore() {
     _vaultLockdownTimer = setTimeout(() => closeVaultLockdownOverlay(), 1100);
 }
 
+function isHardercoreLocked() {
+    return !!hardercore && charLevel >= 2;
+}
+
+function disableHardercore() {
+    if (!hardercore || isHardercoreLocked()) return;
+    hardercore = false;
+    updateHardercoreUI();
+    renderProgression();
+    reCheckAllPerkRows();
+    renderHumbledBanner();
+    updateAll();
+    triggerAutosave();
+    showToast('HARDERCORE OFF — NORMAL SHEET', 'info');
+}
+
 function updateHardercoreUI() {
     const btn = document.getElementById('btn-hardercore');
     if (btn) {
+        const locked = isHardercoreLocked();
+        const canUndo = !!hardercore && !locked;
         btn.classList.toggle('active', !!hardercore);
+        btn.classList.toggle('hc-undoable', canUndo);
         btn.textContent = hardercore ? 'ON' : 'OFF';
-        const locked = !!hardercore;
         btn.disabled = locked;
-        btn.title = locked ? 'HARDERCORE IS LOCKED FOR THIS SHEET. RESET TO EMPTY SHEET TO CHANGE.' : 'ENABLE HARDERCORE (CLEAN EMPTY SHEET ONLY)';
+        btn.title = canUndo ? 'CLICK TO TURN OFF HARDERCORE (BEFORE LEVEL 2)'
+            : (locked ? 'HARDERCORE IS LOCKED FOR THIS SHEET. RESET TO EMPTY SHEET TO CHANGE.'
+                : 'ENABLE HARDERCORE (CLEAN EMPTY SHEET ONLY)');
     }
     const badge = document.getElementById('lockdown-badge');
     if (badge) badge.style.display = hardercore ? 'flex' : 'none';
     const note = document.getElementById('hardercore-lock-note');
-    if (note) note.style.display = hardercore ? 'inline-block' : 'none';
+    if (note) note.style.display = isHardercoreLocked() ? 'inline-block' : 'none';
     syncHardercoreLockdownClass();
 }
 
-function toggleHardercore() {
+async function toggleHardercore() {
     if (hardercore) {
-        showAlertDialog({ title: 'HARDERCORE LOCKED', message: 'Hardercore is locked for the duration of this character sheet. Use "Reset to empty sheet" to start a new normal sheet.' });
+        if (isHardercoreLocked()) {
+            showAlertDialog({ title: 'HARDERCORE LOCKED', message: 'Hardercore is locked once you reach level 2. Use "Reset to empty sheet" to start a new normal sheet.' });
+            return;
+        }
+        const confirmed = await showConfirmDialog({
+            title: 'TURN OFF HARDERCORE',
+            message: 'Leave Hardercore and return to a normal sheet? Your current level 1 choices stay as they are.',
+            confirmText: 'TURN OFF',
+            cancelText: 'Cancel'
+        });
+        if (confirmed) disableHardercore();
         return;
     }
     if (!isHardercoreSheetClean()) {
@@ -3948,7 +3876,7 @@ function updateAll() {
     
     // Update level-up bonuses distribution display
     renderLevelUpBonuses();
-    scheduleMobilePreviewSync();
+    filterChosenTraits();
     } finally { endBonusCache(); }
 }
 
@@ -4748,7 +4676,6 @@ function toggleTag(itemEl) {
 let _autosaveDebounce = null;
 let _undoPushTimer = null;
 function triggerAutosave() {
-    if (MOBILE_PREVIEW) return;
     // Debounce undo snapshots: typing bursts collapse to one push instead of
     // serializing the whole build on every keystroke.
     clearTimeout(_undoPushTimer);
@@ -5306,7 +5233,6 @@ async function loadArchetype(id) {
 }
 
 async function purgeMemory() {
-    if (MOBILE_PREVIEW) return;
     const confirmed = await showConfirmDialog({
         title: '⚛ TOTAL ATOMIC ANNIHILATION',
         message: 'This will reset your current build to defaults. Your saved builds in Build Manager will be preserved. Continue?',
@@ -5488,9 +5414,88 @@ async function duplicateBuild(index) {
     renderBuildsManager();
 }
 
+// Rename a saved build
+async function renameBuild(index) {
+    if (index < 0 || index >= savedBuilds.length) return;
+    const oldName = savedBuilds[index].name;
+    const name = await showPromptDialog({
+        title: 'RENAME BUILD',
+        initial: oldName,
+        confirmText: 'RENAME'
+    });
+    if (!name || name === oldName) return;
+    savedBuilds[index].name = name;
+    if (currentBuildName === oldName) currentBuildName = name;
+    saveBuildsList();
+    showPerkToastMsg(`BUILD RENAMED: ${name}`);
+    renderBuildsManager();
+}
+
+let _backupInput = null;
+function exportAllBuilds() {
+    if (!savedBuilds.length) {
+        showToast('No saved builds to export', 'info');
+        return;
+    }
+    const blob = new Blob([JSON.stringify(savedBuilds, null, 2)], {type: 'application/json'});
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'NS_SavedBuilds_Backup.json';
+    a.click();
+    URL.revokeObjectURL(a.href);
+    showToast(`Exported ${savedBuilds.length} saved build(s)`, 'success');
+}
+
+function importAllBuilds() {
+    if (!_backupInput) {
+        _backupInput = document.createElement('input');
+        _backupInput.type = 'file';
+        _backupInput.accept = '.json';
+        _backupInput.style.display = 'none';
+        _backupInput.addEventListener('change', async () => {
+            const file = _backupInput.files[0];
+            if (file) {
+                try {
+                    const parsed = JSON.parse(await file.text());
+                    const items = Array.isArray(parsed) ? parsed : (Array.isArray(parsed?.savedBuilds) ? parsed.savedBuilds : null);
+                    if (!items || !items.length) throw new Error('No builds');
+                    const clean = items.filter(b => b && typeof b.name === 'string' && b.data && sanitizeImport(b.data))
+                        .map(b => ({ name: b.name, data: sanitizeImport(b.data), timestamp: b.timestamp || Date.now() }));
+                    if (!clean.length) throw new Error('No valid builds');
+                    const confirmed = await showConfirmDialog({
+                        title: 'IMPORT BUILD BACKUP',
+                        message: `Merge ${clean.length} build(s) into your saved list? Builds with the same name will be replaced.`,
+                        confirmText: 'IMPORT',
+                        cancelText: 'Cancel'
+                    });
+                    if (confirmed) {
+                        clean.forEach(b => {
+                            const idx = savedBuilds.findIndex(x => x.name === b.name);
+                            if (idx >= 0) savedBuilds[idx] = b;
+                            else savedBuilds.push(b);
+                        });
+                        saveBuildsList();
+                        showToast(`Imported ${clean.length} build(s)`, 'success');
+                        renderBuildsManager();
+                    }
+                } catch (err) {
+                    showToast('Backup import failed: invalid file', 'error');
+                }
+            }
+            _backupInput.value = '';
+        });
+        document.body.appendChild(_backupInput);
+    }
+    _backupInput.click();
+}
+
+let _buildsSort = 'date';
+
 // Open build manager modal
 function openBuildManager() {
     loadSavedBuildsList();
+    const sortSel = document.getElementById('builds-sort');
+    if (sortSel) sortSel.value = _buildsSort;
     renderBuildsManager();
     const modal = document.getElementById('build-manager-modal');
     if (modal) modal.style.display = 'flex';
@@ -5547,16 +5552,27 @@ function renderBuildsManager() {
         return;
     }
     
-    list.innerHTML = savedBuilds.map((build, i) => {
+    const order = savedBuilds.map((build, index) => ({ build, index }));
+    if (_buildsSort === 'name') order.sort((a, b) => a.build.name.localeCompare(b.build.name));
+    else if (_buildsSort === 'level') order.sort((a, b) => (b.build.data?.charLevel || 1) - (a.build.data?.charLevel || 1) || a.build.name.localeCompare(b.build.name));
+    else order.sort((a, b) => (b.build.timestamp || 0) - (a.build.timestamp || 0));
+
+    list.innerHTML = order.map(({ build, index: i }) => {
         const date = new Date(build.timestamp).toLocaleString();
         const isCurrent = build.name === currentBuildName;
+        const d = build.data || {};
+        const hc = d.hardercore ? ' <span class="build-hc-badge">☢ HC</span>' : '';
+        const tagNames = Array.isArray(d.tags) ? skills.filter((_, si) => d.tags[si]) : [];
+        const tags = tagNames.length ? tagNames.slice(0, 3).join(', ') + (tagNames.length > 3 ? '…' : '') : 'NO TAGS';
         return `<div class="build-item ${isCurrent ? 'build-current' : ''}">
             <div class="build-info">
-                <div class="build-name">${build.name} ${isCurrent ? '<span class="build-current-badge">ACTIVE</span>' : ''}</div>
-                <div class="build-meta">Level ${build.data.charLevel || 1} • ${date}</div>
+                <div class="build-name">${escHtml(build.name)} ${isCurrent ? '<span class="build-current-badge">ACTIVE</span>' : ''}${hc}</div>
+                <div class="build-meta">LVL ${d.charLevel || 1} • ${escHtml(d.origin || 'CW')} • ${escHtml(tags)}</div>
+                <div class="build-meta">${escHtml(date)}</div>
             </div>
             <div class="build-actions">
                 <button class="build-action-btn" onclick="loadBuild(${i})" title="LOAD THIS BUILD">LOAD</button>
+                <button class="build-action-btn" onclick="renameBuild(${i})" title="RENAME BUILD">RENAME</button>
                 <button class="build-action-btn" onclick="duplicateBuild(${i})" title="DUPLICATE BUILD">COPY</button>
                 <button class="build-action-btn build-action-delete" onclick="deleteBuild(${i})" title="DELETE BUILD">DELETE</button>
             </div>
@@ -5589,7 +5605,22 @@ function _sheetRows(rows, label) {
     return rows.length ? rows : [{ key: label + ':none', text: 'NONE' }];
 }
 
-function buildSheetSections(d, live = false) {
+function _sheetReqTag(name) {
+    const full = (name || '').trim().toLowerCase();
+    const base = full.replace(/\s*\([^)]*\)\s*$/, '').trim();
+    if (!full) return '';
+    for (const pool of [PERKS_DATA, TRAITS_DATA]) {
+        const found = (pool || []).find(x => {
+            const xn = (x.name || '').trim().toLowerCase();
+            return xn === full || xn === base;
+        });
+        if (found && found.req) return ` [REQ: ${found.req.trim()}]`;
+    }
+    return '';
+}
+
+function buildSheetSections(d, live = false, withReqs = false) {
+    const rq = (name) => withReqs ? _sheetReqTag(name) : '';
     const data = d || {};
     const sp = data.special || {};
     const tags = skills.filter((_, i) => data.tags && data.tags[i]);
@@ -5633,13 +5664,13 @@ function buildSheetSections(d, live = false) {
 
     const startRows = (data.startingTraits || []).map(t => {
         const name = typeof t === 'string' ? t : ((t && t.name) || '');
-        return name ? { key: 'starttrait:' + name, text: name } : null;
+        return name ? { key: 'starttrait:' + name, text: `${name}${rq(name)}` } : null;
     }).filter(Boolean);
     sections.push({ title: 'STARTING TRAITS', rows: _sheetRows(startRows, 'starttrait') });
 
     const lvlTraitRows = (data.traits || []).map((name, i) => {
         const lvl = LEVEL_UP_TRAIT_LEVELS[i];
-        return (name && lvl) ? { key: `lvltrait:${lvl}:${name}`, text: `LVL ${lvl}: ${name}` } : null;
+        return (name && lvl) ? { key: `lvltrait:${lvl}:${name}`, text: `LVL ${lvl}: ${name}${rq(name)}` } : null;
     }).filter(Boolean);
     sections.push({ title: 'LEVEL-UP TRAITS', rows: _sheetRows(lvlTraitRows, 'lvltrait') });
 
@@ -5655,7 +5686,7 @@ function buildSheetSections(d, live = false) {
         const notes = Array.isArray(p) ? (p[1] || '') : ((p && p.notes) || '');
         if (!name) return null;
         const lvl = perkLevels[i];
-        return { key: 'perk:' + (lvl || ('#' + (i + 1))), text: `${lvl ? 'LVL ' + lvl + ': ' : ''}${name}${notes ? ' — ' + notes : ''}` };
+        return { key: 'perk:' + (lvl || ('#' + (i + 1))), text: `${lvl ? 'LVL ' + lvl + ': ' : ''}${name}${rq(name)}${notes ? ' — ' + notes : ''}` };
     }).filter(Boolean);
     sections.push({ title: 'LEVEL-UP PERKS', rows: _sheetRows(perkRows, 'perk') });
 
@@ -5663,13 +5694,13 @@ function buildSheetSections(d, live = false) {
         const name = p[0] || '';
         if (!name) return null;
         const grant = p[2] ? ` [${p[2]}${p[3] ? ' LVL ' + p[3] : ''}]` : '';
-        return { key: 'extra:' + name + grant, text: `${name}${grant}${p[1] ? ' — ' + p[1] : ''}` };
+        return { key: 'extra:' + name + grant, text: `${name}${rq(name)}${grant}${p[1] ? ' — ' + p[1] : ''}` };
     }).filter(Boolean);
     sections.push({ title: 'EXTRA PERKS', rows: _sheetRows(extraRows, 'extra') });
 
     const rewardRows = (data.rewardPerksList || []).map(p => {
         const name = typeof p === 'string' ? p : ((p && p.name) || '');
-        return name ? { key: 'reward:' + name, text: name } : null;
+        return name ? { key: 'reward:' + name, text: `${name}${rq(name)}` } : null;
     }).filter(Boolean);
     sections.push({ title: 'REWARD PERKS', rows: _sheetRows(rewardRows, 'reward') });
 
@@ -5710,12 +5741,10 @@ function buildSheetSections(d, live = false) {
 
 function buildShareText() {
     const lines = ['=========================================', 'NUCLEAR SUNSET // BUILD SHEET', '========================================='];
-    buildSheetSections(collectData(), true).forEach(sec => {
+    buildSheetSections(collectData(), true, true).forEach(sec => {
         lines.push('', `-- ${sec.title} --`);
         sec.rows.forEach(r => lines.push(r.text));
     });
-    const notes = (document.getElementById('user-notes')?.value || '').trim();
-    if (notes) lines.push('', '-- NOTES --', notes);
     lines.push('', '=========================================');
     return lines.join('\n');
 }
@@ -5747,15 +5776,87 @@ function copyShareSheet() {
     } else fallback();
 }
 
+function copyTextToClipboard(text, okMsg) {
+    const fallback = () => {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.style.cssText = 'position:fixed;left:-9999px;top:0;';
+        document.body.appendChild(ta);
+        ta.focus();
+        ta.select();
+        try { document.execCommand('copy'); showToast(okMsg, 'success'); }
+        catch(e) { showToast('Copy failed — select the text manually', 'error'); }
+        ta.remove();
+    };
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(() => showToast(okMsg, 'success'), fallback);
+    } else fallback();
+}
+
+function buildDiscordShareText() {
+    const d = collectData();
+    const secs = buildSheetSections(d, true, true).filter(s => s.rows.length);
+    const lines = ['**NUCLEAR SUNSET // BUILD SHEET**'];
+    const parts = [];
+    secs.forEach(sec => {
+        let body;
+        if (sec.title === 'HEADER') {
+            const name = d.name || 'UNNAMED';
+            const origin = (d.origin || 'CW') === 'CW' ? 'CW' : 'MW';
+            const hc = d.hardercore ? ' ☢HC' : '';
+            body = `${name} • LVL ${d.charLevel || 1} • ${origin}${hc} • ${(d.buildKarma || 'neutral').toUpperCase()}`;
+        } else {
+            body = sec.rows.map(r => r.text.replace(/^LVL \d+: /, '')).join(' | ');
+        }
+        parts.push(`**${sec.title}** — \`${body.replace(/`/g, '')}\``);
+    });
+    for (const p of parts) {
+        if (lines.join('\n').length + p.length + 1 > 1950) {
+            lines.push('… *trimmed — use COPY TEXT for the full sheet*');
+            break;
+        }
+        lines.push(p);
+    }
+    return lines.join('\n');
+}
+
+function copyDiscordShare() {
+    copyTextToClipboard(buildDiscordShareText(), 'Discord build sheet copied!');
+}
+
 function printShareSheet() {
-    const text = (document.getElementById('share-sheet-text')?.value) || buildShareText();
+    const d = collectData();
+    const secs = buildSheetSections(d, true, true).filter(s => s.rows.length);
+    const date = new Date().toLocaleDateString();
+    const body = secs.map(sec => `<section><h2>${escHtml(sec.title)}</h2>` +
+        sec.rows.map(r => `<div class="row">${escHtml(r.text)}</div>`).join('') + '</section>').join('');
+    const html = `<!DOCTYPE html><html><head><meta charset="UTF-8"><title>Nuclear Sunset — ${escHtml(d.name || 'Build Sheet')}</title>
+<style>
+@page { margin: 14mm; }
+body { background:#fff; color:#111; font:11px/1.45 'Courier New', monospace; margin:0; }
+h1 { font-size:18px; letter-spacing:2px; margin:0 0 4px; border-bottom:2px solid #111; padding-bottom:6px; }
+.sub { font-size:10px; color:#555; margin-bottom:14px; letter-spacing:1px; }
+section { margin:0 0 12px; break-inside:avoid; page-break-inside:avoid; }
+h2 { font-size:11px; letter-spacing:1.5px; margin:0 0 4px; padding:3px 6px; background:#e8eee8; border-left:3px solid #1a5a1a; }
+.row { padding:2px 6px; border-bottom:1px solid #e4e4e4; overflow-wrap:anywhere; }
+.row:nth-child(even) { background:#f7f9f7; }
+@media print { body { -webkit-print-color-adjust:exact; print-color-adjust:exact; } }
+</style></head><body>
+<h1>NUCLEAR SUNSET // BUILD SHEET</h1>
+<div class="sub">${escHtml(d.name || 'UNNAMED')} • LVL ${d.charLevel || 1} • ${escHtml((d.origin || 'CW') + (d.hardercore ? ' • HARDERCORE' : ''))} • PRINTED ${escHtml(date)}</div>
+${body}</body></html>`;
     const win = window.open('', '_blank');
     if (!win) { showToast('Pop-up blocked — use COPY TEXT instead', 'error'); return; }
-    win.document.write('<!DOCTYPE html><html><head><meta charset="UTF-8"><title>Nuclear Sunset — Build Sheet</title><style>body{background:#0a0f0a;color:#c8ffd4;font:13px/1.5 Consolas,monospace;padding:24px;white-space:pre-wrap;}@media print{body{background:#fff;color:#000;}}</style></head><body>' + escHtml(text) + '</body></html>');
+    win.document.write(html);
     win.document.close();
     win.focus();
-    setTimeout(() => win.print(), 200);
+    setTimeout(() => win.print(), 250);
 }
+
+let _compareFiles = [];
+let _compareFileInput = null;
+let _compareLastSide = 'right';
+const _cmpCollapsed = new Set();
 
 function _compareOptionsHtml(selected) {
     const opts = [`<option value="current"${selected === 'current' ? ' selected' : ''}>CURRENT BUILD (${escHtml(document.getElementById('char-name')?.value || 'UNNAMED')})</option>`];
@@ -5776,7 +5877,24 @@ function _compareOptionsHtml(selected) {
         });
         opts.push('</optgroup>');
     }
+    if (_compareFiles.length) {
+        opts.push('<optgroup label="IMPORTED FILES">');
+        _compareFiles.forEach((f, i) => {
+            const v = 'file:' + i;
+            opts.push(`<option value="${v}"${selected === v ? ' selected' : ''}>${escHtml(f.name)} (LVL ${f.data?.charLevel || 1})</option>`);
+        });
+        opts.push('</optgroup>');
+    }
     return opts.join('');
+}
+
+function _refreshCompareOptions() {
+    const left = document.getElementById('compare-left');
+    const right = document.getElementById('compare-right');
+    if (!left || !right) return;
+    const lv = left.value, rv = right.value;
+    left.innerHTML = _compareOptionsHtml(lv);
+    right.innerHTML = _compareOptionsHtml(rv);
 }
 
 let _compareReturn = 'build-manager';
@@ -5810,6 +5928,62 @@ function closeCompareModal() {
     }
 }
 
+function swapCompareSides() {
+    const left = document.getElementById('compare-left');
+    const right = document.getElementById('compare-right');
+    if (!left || !right) return;
+    const lv = left.value, rv = right.value;
+    left.value = rv;
+    right.value = lv;
+    renderCompare();
+}
+
+function importCompareFile() {
+    if (!_compareFileInput) {
+        _compareFileInput = document.createElement('input');
+        _compareFileInput.type = 'file';
+        _compareFileInput.accept = '.nsbuild,.json';
+        _compareFileInput.style.display = 'none';
+        _compareFileInput.addEventListener('change', () => {
+            const file = _compareFileInput.files[0];
+            if (file) {
+                const reader = new FileReader();
+                reader.onload = (ev) => {
+                    try {
+                        const safe = sanitizeImport(JSON.parse(ev.target.result));
+                        if (!safe) throw new Error('Invalid build');
+                        _compareFiles.push({ name: file.name.replace(/\.(nsbuild|json)$/i, ''), data: safe });
+                        _refreshCompareOptions();
+                        const side = document.getElementById(_compareLastSide === 'left' ? 'compare-left' : 'compare-right');
+                        if (side) side.value = 'file:' + (_compareFiles.length - 1);
+                        renderCompare();
+                        showToast('File added to comparison', 'success');
+                    } catch (err) {
+                        showToast('Compare import failed: invalid .nsbuild file', 'error');
+                    }
+                };
+                reader.readAsText(file);
+            }
+            _compareFileInput.value = '';
+        });
+        document.body.appendChild(_compareFileInput);
+    }
+    _compareFileInput.click();
+}
+
+function toggleCmpSection(btn) {
+    const title = btn.dataset.sec;
+    if (_cmpCollapsed.has(title)) _cmpCollapsed.delete(title);
+    else _cmpCollapsed.add(title);
+    let el = btn.nextElementSibling;
+    while (el && !el.classList.contains('cmp-section')) {
+        if (el.classList.contains('cmp-row')) el.style.display = _cmpCollapsed.has(title) ? 'none' : '';
+        el = el.nextElementSibling;
+    }
+    btn.classList.toggle('collapsed', _cmpCollapsed.has(title));
+    btn.setAttribute('aria-expanded', _cmpCollapsed.has(title) ? 'false' : 'true');
+}
+
 function _compareArch(id) {
     return typeof ARCHETYPES_DATA !== 'undefined'
         ? ARCHETYPES_DATA.find(x => x.id === id) || null
@@ -5820,6 +5994,7 @@ function _compareData(val) {
     if (val === 'current') return collectData();
     if (val && val.startsWith('save:')) return savedBuilds[Number(val.slice(5))]?.data || collectData();
     if (val && val.startsWith('arch:')) return _compareArch(val.slice(5))?.build || collectData();
+    if (val && val.startsWith('file:')) return _compareFiles[Number(val.slice(5))]?.data || collectData();
     return collectData();
 }
 
@@ -5830,42 +6005,54 @@ function _compareLabel(val) {
         const a = _compareArch(val.slice(5));
         return a ? 'ARCHETYPE: ' + a.name : 'ARCHETYPE';
     }
+    if (val && val.startsWith('file:')) return 'FILE: ' + (_compareFiles[Number(val.slice(5))]?.name || 'IMPORTED');
     return 'BUILD';
+}
+
+function _compareQuickStats(d) {
+    const tags = Array.isArray(d?.tags) ? d.tags.filter(Boolean).length : 0;
+    return `LVL ${d?.charLevel || 1} • ${d?.origin || 'CW'} • ${d?.hardercore ? '☢ HC' : 'STD'} • ${tags} TAGS`;
 }
 
 function renderCompare() {
     const body = document.getElementById('compare-body');
     const summary = document.getElementById('compare-summary');
+    const sideStats = document.getElementById('compare-side-stats');
     const leftSel = document.getElementById('compare-left');
     const rightSel = document.getElementById('compare-right');
     if (!body || !leftSel || !rightSel) return;
     const lVal = leftSel.value, rVal = rightSel.value;
-    const a = buildSheetSections(_compareData(lVal), false);
-    const b = buildSheetSections(_compareData(rVal), false);
+    const dataA = _compareData(lVal), dataB = _compareData(rVal);
+    const a = buildSheetSections(dataA, false);
+    const b = buildSheetSections(dataB, false);
     const diffsOnly = !!document.getElementById('compare-diffs-only')?.checked;
-    let diffCount = 0;
+    let diffCount = 0, rowCount = 0;
     let html = `<div class="cmp-col-heads"><div>${escHtml(_compareLabel(lVal))}</div><div>${escHtml(_compareLabel(rVal))}</div></div>`;
+    const sections = [];
     a.forEach(secA => {
         const secB = b.find(s => s.title === secA.title) || { title: secA.title, rows: [] };
         const mapA = new Map(secA.rows.map(r => [r.key, r.text]));
         const mapB = new Map(secB.rows.map(r => [r.key, r.text]));
         const keys = [...new Set([...mapA.keys(), ...mapB.keys()])];
-        let rowsHtml = '';
+        let rowsHtml = '', secDiffs = 0, secRows = 0;
         keys.forEach(key => {
             const va = mapA.get(key) || '';
             const vb = mapB.get(key) || '';
             const isDiff = va !== vb;
-            if (isDiff) diffCount++;
+            if (isDiff) { diffCount++; secDiffs++; }
+            rowCount++; secRows++;
             if (diffsOnly && !isDiff) return;
-            rowsHtml += `<div class="cmp-row${isDiff ? ' cmp-diff' : ''}">
+            rowsHtml += `<div class="cmp-row${isDiff ? ' cmp-diff' : ''}"${_cmpCollapsed.has(secA.title) ? ' style="display:none;"' : ''}>
                 <div class="cmp-cell${isDiff && !va ? ' cmp-empty' : ''}">${va ? escHtml(va) : '—'}</div>
                 <div class="cmp-cell${isDiff && !vb ? ' cmp-empty' : ''}">${vb ? escHtml(vb) : '—'}</div>
             </div>`;
         });
-        if (rowsHtml) html += `<div class="cmp-section">${escHtml(secA.title)}</div>${rowsHtml}`;
+        if (rowsHtml) sections.push({ title: secA.title, secDiffs, secRows, html: `<button type="button" class="cmp-section${_cmpCollapsed.has(secA.title) ? ' collapsed' : ''}" data-sec="${escHtml(secA.title)}" onclick="toggleCmpSection(this)" aria-expanded="${_cmpCollapsed.has(secA.title) ? 'false' : 'true'}"><span class="cmp-caret">▾</span> <span class="cmp-sec-title">${escHtml(secA.title)}</span> <span class="cmp-sec-count">${secDiffs}/${secRows} DIFF</span></button>${rowsHtml}` });
     });
+    html += sections.map(s => s.html).join('');
     body.innerHTML = html;
-    if (summary) summary.textContent = `${diffCount} DIFFERENCE${diffCount === 1 ? '' : 'S'} FOUND`;
+    if (summary) summary.textContent = `${diffCount} DIFFERENCE${diffCount === 1 ? '' : 'S'} OUT OF ${rowCount} ROWS`;
+    if (sideStats) sideStats.innerHTML = `<div>${escHtml(_compareQuickStats(dataA))}</div><div>${escHtml(_compareQuickStats(dataB))}</div>`;
 }
 
 /* ===== PERK WISHLIST SYSTEM ===== */
@@ -7600,7 +7787,7 @@ function loadCollapsedSections() {
 ═══════════════════════════════════════════════ */
 /* Keep keyboard focus inside whichever modal or full-screen overlay is open */
 function _activeFocusOverlay() {
-    const ids = OPENABLE_MODALS.concat(['vault-lockdown-overlay', 'mobile-preview-overlay']);
+    const ids = OPENABLE_MODALS.concat(['vault-lockdown-overlay']);
     return ids.map(id => document.getElementById(id)).concat(document.querySelector('.confirm-dialog-overlay'))
         .find(el => _modalOpen(el)) || null;
 }
@@ -7628,12 +7815,6 @@ document.addEventListener('keydown', function(e) {
     if (focusOverlay && e.key === 'Tab') { _trapModalTab(focusOverlay, e); return; }
     // The in-planner confirm/alert overlay owns the keyboard while it is open
     if (document.querySelector('.confirm-dialog-overlay')) return;
-    // Desktop mobile preview frame: ESC closes it
-    const previewOverlay = document.getElementById('mobile-preview-overlay');
-    if (previewOverlay && previewOverlay.style.display !== 'none') {
-        if (e.key === 'Escape') { e.preventDefault(); toggleMobilePreview(); }
-        return;
-    }
     // Hardercore confirmation terminal: ESC turns back without applying
     const hcOverlay = document.getElementById('vault-lockdown-overlay');
     if (hcOverlay && hcOverlay.style.display !== 'none') {
