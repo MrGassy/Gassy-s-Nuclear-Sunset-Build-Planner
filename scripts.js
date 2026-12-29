@@ -19,6 +19,60 @@ function progressiveReveal(container) {
 }
 
 
+/* --- MOBILE PREVIEW MODE ---
+ * A desktop-only phone-frame preview loads this same page with ?mobilepreview=1
+ * so the real stacked @media rules apply natively. Reads stay enabled (so the
+ * preview inherits the active theme and saved-build list), but every
+ * localStorage write is neutralised so inspecting or testing the layout can
+ * never overwrite the main window's build or preferences. The parent pushes
+ * its current in-memory build into the frame via postMessage.
+ */
+const MOBILE_PREVIEW = new URLSearchParams(window.location.search).has('mobilepreview');
+const PREVIEW_TARGET_ORIGIN = window.location.origin === 'null' ? '*' : window.location.origin;
+
+if (MOBILE_PREVIEW) {
+    // Neutralise writes at the Storage prototype so every persistence path in
+    // the app (autosave, themes, saved builds, collapsed sections, notes,
+    // purgeMemory) is covered without touching a dozen call sites. Reads still
+    // work, so the preview inherits the main window's theme and saved builds.
+    try {
+        Storage.prototype.setItem = function () {};
+        Storage.prototype.removeItem = function () {};
+        Storage.prototype.clear = function () {};
+    } catch (e) {
+        try {
+            localStorage.setItem = function () {};
+            localStorage.removeItem = function () {};
+            localStorage.clear = function () {};
+        } catch (e2) {}
+    }
+    window.addEventListener('message', (e) => {
+        if (window.location.origin !== 'null' && e.origin !== window.location.origin) return;
+        const msg = e.data;
+        if (!msg || msg.type !== 'NS_PREVIEW_SYNC') return;
+        try {
+            const clean = sanitizeImport(msg.build);
+            if (!clean) return;
+            hydrate(clean);
+            if (msg.tab && document.getElementById('tab-' + msg.tab)) showTab(msg.tab);
+            const status = document.getElementById('sync-status');
+            if (status) status.innerText = 'V_PREVIEW_SYNCED';
+        } catch (err) {
+            console.warn('Mobile preview sync failed:', err);
+        }
+    });
+    try { window.parent.postMessage({ type: 'NS_PREVIEW_READY' }, PREVIEW_TARGET_ORIGIN); } catch (e) {}
+}
+
+window.addEventListener('message', (e) => {
+    if (MOBILE_PREVIEW) return;
+    if (window.location.origin !== 'null' && e.origin !== window.location.origin) return;
+    const msg = e.data;
+    if (!msg || msg.type !== 'NS_PREVIEW_READY') return;
+    const frame = document.getElementById('mobile-preview-frame');
+    if (frame && e.source === frame.contentWindow) syncMobilePreviewBuild();
+});
+
 /* --- BUILD CONSTANTS ---
  * Named constants for the magic strings used throughout the codebase.
  * Comparing against a named constant instead of a string literal makes typos a
@@ -30,7 +84,7 @@ const TRAIT_SLOT = Object.freeze({ STARTING: '__starting__', LEVELUP: '__levelup
 const ATTR_BOOST = Object.freeze({ HP: 'hp', AP: 'ap', CW: 'cw' });
 
 /* --- STATE VARIABLES --- */
-let mode = 'std', origin = 'CW', special = { STR: 5, PER: 5, END: 5, CHA: 5, INT: 5, AGI: 5, LCK: 5 };
+let mode = 'std', origin = 'CW', hardercore = false, special = { STR: 5, PER: 5, END: 5, CHA: 5, INT: 5, AGI: 5, LCK: 5 };
 let currentSort = 'az';
 let skillPoints = { BARTER:0,'BIG GUNS':0,'ENERGY WEAPONS':0,EXPLOSIVES:0,GUNS:0,LOCKPICK:0,MEDICINE:0,'MELEE WEAPONS':0,REPAIR:0,SCIENCE:0,SNEAK:0,SPEECH:0,SURVIVAL:0,UNARMED:0 };
 let charLevel = 1;
@@ -151,8 +205,9 @@ function skillBaseForEligibility(s) {
     const _bd = bookBonus(s);
     return Math.min(100, Math.max(0, skillBase(s) + _td + _pd + (skillPoints[s]||0) + _bd));
 }
-// GECK wiki formula: Floor(Min(INT,9) * 0.5 + 10)
-// This equals 10 + floor(INT/2), capped at INT 9 = 14 pts
+// Skill points: 10 + floor(INT/2) (INT 10 = 15 pts)
+// Hardercore uses the same INT calculation with a base of 2 instead of 10
+// (INT 10 = 7 pts).
 // Rule A: For an ODD effective INT, the per-level point total alternates with the
 //         level being reached (even/odd). Odd levels use the value of INT-1, even
 //         levels use the value of INT+1 (e.g. effective INT 5: level 1 = INT4 pts,
@@ -163,7 +218,7 @@ function pointsPerLevel(atLevel) {
     const eff = (int % 2 === 1)
         ? ((atLevel % 2 === 1) ? Math.max(1, int - 1) : int + 1)
         : int;
-    const base = Math.floor(Math.min(eff, 9) * 0.5 + 10);
+    const base = Math.floor(eff * 0.5 + (hardercore ? 2 : 10));
     // Architect toggle: +floor(INT/2) when indoors
     const { skillPtsPerLevel } = getCachedBonuses().cond;
     // Ideologue trait: +1 skill point per level
@@ -172,7 +227,7 @@ function pointsPerLevel(atLevel) {
     const pawnToQueenBonus = hasPawnToQueen() ? 1 : 0;
     // Talented trait: +5 all skills at start but -1 skill point per level
     const talentedPenalty = getChosenTraitNames().some(n => n.toLowerCase() === 'talented') ? -1 : 0;
-    return base + (skillPtsPerLevel || 0) + ideologueBonus + pawnToQueenBonus + talentedPenalty;
+    return Math.max(0, base + (skillPtsPerLevel || 0) + ideologueBonus + pawnToQueenBonus + talentedPenalty);
 }
 
 /* --- PERSISTENCE OBJECT --- */
@@ -320,6 +375,7 @@ let startingTraits = []; // free-form list of starting traits
 /* === CONDITIONAL TOGGLE STATE ===
  * Tracks which conditional perk/trait effects are currently "active" for display.
  * Key = perk or trait name, Value = true/false
+ * Manual toggles default ON; only an explicit false turns one off.
  * IMPORTANT: These NEVER affect perk eligibility checks — only visual display.
  */
 let conditionalToggles = {}; // e.g. { "Alertness": true, "Night Person": false }
@@ -381,7 +437,8 @@ function isConditionalActive(name) {
     if (isKarmaDrivenConditional(name)) {
         return isKarmaActive(CONDITIONAL_TOGGLE_BONUSES[name].karma);
     }
-    return !!conditionalToggles[name];
+    // Manual toggles ship ON: only an explicit OFF turns one off.
+    return conditionalToggles[name] !== false;
 }
 
 /* Whether the character currently holds a trait (starting or level-up slot). */
@@ -421,16 +478,19 @@ function characterHasName(name) {
     return false;
 }
 
-/* Returns only conditional toggle bonuses for currently toggled-on items */
+/* Returns only conditional toggle bonuses for currently active items */
 function getConditionalToggleDelta() {
     const specDelta = {};
     const skillDelta = {};
     const paritySkillDelta = {};
     let skillPtsPerLevel = 0;
-    for (const [name, isOn] of Object.entries(conditionalToggles)) {
-        if (!isOn) continue;
-        const bonus = CONDITIONAL_TOGGLE_BONUSES[name];
-        if (!bonus || bonus.karma) continue;   // karma-driven handled below (auto)
+    // Manual toggles ship ON: apply every conditional the build actually carries
+    // unless the user has explicitly switched it off (or it is karma/parity driven,
+    // which are handled in their own passes below).
+    for (const [name, bonus] of Object.entries(CONDITIONAL_TOGGLE_BONUSES)) {
+        if (!bonus || bonus.karma || bonus.parity) continue;
+        if (!characterHasName(name)) continue;
+        if (!isConditionalActive(name)) continue;
         if (bonus.special) {
             for (const [k, v] of Object.entries(bonus.special)) {
                 specDelta[k] = (specDelta[k] || 0) + v;
@@ -532,7 +592,7 @@ function renderGearEffectsList() {
                     </label>
                     <span class="cond-toggle-hint">⚡</span>
                 </span>
-                <button onclick="removeGearEffect(${idx})" style="color:rgba(255,80,80,0.8);background:none;border:1px solid rgba(255,0,0,0.3);font-size:0.6rem;padding:2px 7px;cursor:pointer;flex-shrink:0;">✕</button>
+                <button onclick="removeGearEffect(${idx})" style="color:rgba(255,80,80,0.8);background:none;border:1px solid rgba(255,0,0,0.3);font-size:0.6rem;padding:2px 7px;cursor:pointer;flex-shrink:0;" aria-label="Remove">✕</button>
             </div>
             <input type="text" class="prog-notes-input" placeholder="NOTES..." value="${escHtml(ge.notes||'')}" oninput="gearEffectsList[${idx}].notes=this.value; triggerAutosave();">
         </div>`;
@@ -638,7 +698,8 @@ function checkTraitEligible(trait, opts) {
     if (!trait.req || trait.req.trim() === '') return true;
     // Defaults read live build state; randomize passes overrides to evaluate against a clean SPECIAAL only
     const chosen = (opts && opts.chosen) ? opts.chosen : getChosenTraitNames().map(n => n.toUpperCase());
-    const statOf = (opts && opts.stat) ? opts.stat : (k) => effectiveSpecial(k);
+    const levelForReq = (opts && Number.isFinite(opts.level)) ? opts.level : ((typeof charLevel === 'number' && charLevel > 0) ? charLevel : 1);
+    const statOf = (opts && opts.stat) ? opts.stat : (k) => effectiveSpecialAtLevel(k, levelForReq);
     const parts = trait.req.split(',').map(p => p.trim());
     for (const part of parts) {
         const up = part.toUpperCase();
@@ -651,7 +712,7 @@ function checkTraitEligible(trait, opts) {
         // Level check
         const lvlM = up.match(/^LEVEL\s+(\d+)$/);
         if (lvlM) {
-            if (charLevel < parseInt(lvlM[1])) return false;
+            if (levelForReq < parseInt(lvlM[1])) return false;
             continue;
         }
         // SPECIAL max cap: STAT < N
@@ -670,7 +731,7 @@ function checkTraitEligible(trait, opts) {
             if (statOf(key) < req) return false;
             continue;
         }
-        // (No further checks needed — the NOT branch above already handles exclusion and continues)
+        // (No further checks needed - the NOT branch above already handles exclusion and continues)
     }
     return true;
 }
@@ -782,8 +843,10 @@ function renderTraitGrid(search) {
     // Pre-compute eligibility once per trait — checkTraitEligible does DOM reads internally
     // (it calls getChosenTraitNames and effectiveSpecial), so caching avoids doing that
     // work O(n) times during sort, O(n) times for the count, and O(n) times for HTML build.
-    const natMap = new Map(filtered.map(t => [t.name, checkTraitEligible(t, { chosen: chosenUp })]));
-    const eligMap = new Map(filtered.map(t => [t.name, _forceEnable ? true : natMap.get(t.name)]));
+    const _traitReqLevel = (_traitPickerLevel || 1);
+    const capMap = new Map(filtered.map(t => [t.name, hardercoreStartingTraitCapReason(t.name)]));
+    const natMap = new Map(filtered.map(t => [t.name, checkTraitEligible(t, { chosen: chosenUp, level: _traitReqLevel })]));
+    const eligMap = new Map(filtered.map(t => [t.name, !capMap.get(t.name) && (_forceEnable ? true : natMap.get(t.name))]));
 
     // Sort: eligible group first, then ineligible — within each group apply chosen sort
     filtered = filtered.slice().sort((a, b) => {
@@ -814,16 +877,19 @@ function renderTraitGrid(search) {
 
     container.innerHTML = _traitPickerList.map((t, i) => {
         const isElig = eligMap.get(t.name);
-        const isForced = _forceEnable && !natMap.get(t.name);
+        const capReason = capMap.get(t.name);
+        const isForced = !capReason && _forceEnable && !natMap.get(t.name);
         const cardCls = isElig ? 'ptrait-card' : 'ptrait-card ptrait-ineligible';
-        const badge = isForced
-            ? `<span class="ptrait-badge ptrait-forced-badge">⚡ FORCED</span>`
-            : isElig
-                ? `<span class="ptrait-badge ptrait-elig-badge">✓ ELIGIBLE</span>`
-                : `<span class="ptrait-badge ptrait-inelig-badge">REQ NOT MET</span>`;
+        const badge = capReason
+            ? `<span class="ptrait-badge ptrait-inelig-badge">${capReason}</span>`
+            : isForced
+                ? `<span class="ptrait-badge ptrait-forced-badge">⚡ FORCED</span>`
+                : isElig
+                    ? `<span class="ptrait-badge ptrait-elig-badge">✓ ELIGIBLE</span>`
+                    : `<span class="ptrait-badge ptrait-inelig-badge">REQ NOT MET</span>`;
         const reqText = t.req ? `<div class="pperk-req">${t.req}</div>` : `<div class="pperk-req" style="opacity:0.3;">NO REQUIREMENTS</div>`;
-        const btnLabel = isForced ? '⚡ FORCE TAKE' : isElig ? '◈ TAKE THIS TRAIT' : '⚠ REQ NOT MET';
-        const cardTitle = isForced ? 'FORCE TAKE (REQ BYPASSED)' : isElig ? 'TAKE TRAIT' : 'REQUIREMENTS NOT MET';
+        const btnLabel = capReason ? '⚠ TRAIT LIMIT' : isForced ? '⚡ FORCE TAKE' : isElig ? '◈ TAKE THIS TRAIT' : '⚠ REQ NOT MET';
+        const cardTitle = capReason || (isForced ? 'FORCE TAKE (REQ BYPASSED)' : isElig ? 'TAKE TRAIT' : 'REQUIREMENTS NOT MET');
         return `<div class="${cardCls}" onclick="selectTraitByIndex(${i})" title="${cardTitle}">
             <div class="pperk-card-top">
                 <span class="ptrait-name">${t.name}</span>
@@ -840,7 +906,9 @@ function renderTraitGrid(search) {
 function selectTraitByIndex(i) {
     const t = _traitPickerList[i];
     if (!t) return;
-    if (!_forceEnable && !checkTraitEligible(t)) return;
+    const capReason = hardercoreStartingTraitCapReason(t.name);
+    if (capReason) { showToast(capReason, 'warning'); return; }
+    if (!_forceEnable && !checkTraitEligible(t, { level: (_traitPickerLevel || 1) })) return;
     selectTraitForSlot(t.name);
 }
 
@@ -1066,7 +1134,7 @@ function getNVImplantLimit() {
     // Limit = base END — the END implant itself does NOT increase your implant slots
     // (matches vanilla FNV: Doctor Usanagi gives slots = base END, not modified END)
     const endImplant = IMPLANTS_DATA.find(i => i.stat === 'END' && i.cat === 'special');
-    const endFromImplant = (endImplant && implantsTaken[endImplant.name]) ? 1 : 0;
+    const endFromImplant = (endImplant && isImplantTaken(endImplant.name)) ? 1 : 0;
     return Math.max(0, (special.END || 1) - endFromImplant);
 }
 
@@ -1074,7 +1142,7 @@ function getNVImplantCount() {
     // Only SPECIAL implants (cat === 'special') count against END limit
     let count = 0;
     IMPLANTS_DATA.forEach(imp => {
-        if (imp.cat === 'special' && implantsTaken[imp.name]) count++;
+        if (imp.cat === 'special' && isImplantTaken(imp.name)) count++;
     });
     return count;
 }
@@ -1084,10 +1152,18 @@ function toggleImplantByIndex(idx) {
     if (imp) toggleImplant(imp.name);
 }
 
-function toggleImplant(name) {
+function implantTakenLevel(name) {
+    const v = implantsTaken[name];
+    if (v === true) return 1;
+    if (typeof v === 'number' && Number.isFinite(v) && v >= 1) return Math.floor(v);
+    return 0;
+}
+function isImplantTaken(name) { return implantTakenLevel(name) > 0; }
+
+function toggleImplant(name, forceLevel) {
     const imp = IMPLANTS_DATA.find(i => i.name === name);
     if (!imp) return;
-    if (implantsTaken[name]) {
+    if (isImplantTaken(name)) {
         // Remove
         implantsTaken[name] = false;
         // Reverse SPECIAL bonus
@@ -1105,12 +1181,28 @@ function toggleImplant(name) {
                 return;
             }
         }
-        implantsTaken[name] = true;
+        if (imp.cat === 'special') {
+            const lvl = Number.isFinite(forceLevel) ? Math.max(1, Math.min(50, Math.floor(forceLevel))) : Math.max(1, (typeof charLevel === 'number' ? charLevel : 1));
+            implantsTaken[name] = lvl;
+        } else {
+            implantsTaken[name] = true;
+        }
         // Apply SPECIAL bonus
         if (imp.cat === 'special' && imp.stat) {
             special[imp.stat] = Math.min(10, (special[imp.stat] || 1) + 1);
         }
     }
+    renderImplants();
+    updateAll();
+    reCheckAllPerkRows();
+    triggerAutosave();
+}
+
+function setImplantLevel(name, level) {
+    const imp = IMPLANTS_DATA.find(i => i.name === name);
+    if (!imp || imp.cat !== 'special' || !isImplantTaken(name)) return;
+    const lvl = Math.max(1, Math.min(50, Math.floor(Number(level) || 1)));
+    implantsTaken[name] = lvl;
     renderImplants();
     updateAll();
     reCheckAllPerkRows();
@@ -1138,14 +1230,19 @@ function renderImplants() {
             <div class="implant-grid">
             ${items.map(imp => {
                 const idx = IMPLANTS_DATA.indexOf(imp);
-                const taken = !!implantsTaken[imp.name];
+                const taken = isImplantTaken(imp.name);
                 const blocked = cat === 'special' && !taken && atLimit;
                 const statLabel = cat === 'special' && imp.stat ? `+1 ${imp.stat}` : '';
+                const lvl = taken ? implantTakenLevel(imp.name) : 0;
+                const lvlCtl = (cat === 'special' && taken)
+                    ? `<span class="implant-level" onclick="event.stopPropagation()"><span class="implant-level-label">L</span><input class="implant-level-input" type="number" min="1" max="50" value="${lvl}" title="Level taken (used for perk eligibility timing)" onchange="setImplantLevel('${imp.name.replace(/'/g, "\\'")}', this.value)" onclick="event.stopPropagation()"></span>`
+                    : '';
                 return `<div class="implant-item ${taken ? 'implant-taken' : ''} ${blocked ? 'implant-locked' : ''}" onclick="toggleImplantByIndex(${idx})" title="${imp.how || ''}">
                     <div class="implant-item-top">
                         <span class="implant-check">${taken ? '◉' : '○'}</span>
                         <span class="implant-name">${imp.name}</span>
                         ${statLabel ? `<span class="implant-stat-badge">${statLabel}</span>` : ''}
+                        ${lvlCtl}
                     </div>
                     <div class="implant-desc">${imp.desc}</div>
                 </div>`;
@@ -1287,7 +1384,7 @@ function renderImplantModalGrid(search) {
         html += `<div style="margin-bottom:14px;">
             <div style="font-size:0.62rem; color:${catColors[cat]}; letter-spacing:0.12em; padding:4px 0 6px; border-bottom:1px solid rgba(128,216,255,0.15); margin-bottom:8px;">${catLabels[cat]}</div>`;
         items.forEach(imp => {
-            const taken = !!implantsTaken[imp.name];
+            const taken = isImplantTaken(imp.name);
             const statLabel = imp.cat === 'special' && imp.stat ? ` (+1 ${imp.stat})` : '';
             const atLimit = imp.cat === 'special' && !taken && count >= limit;
             const opacity = atLimit ? 'opacity:0.4;' : '';
@@ -1400,6 +1497,39 @@ function renderSkillLog() {
     </tr>`;
 
     html += `</tbody></table></div>`;
+
+    // Compact per-skill cards for narrow phones (<=479px), where the wide
+    // level-by-level table cannot fit without sideways scrolling. Only levels
+    // with actual gains are listed, so a long run stays easy to read.
+    let cardsHtml = `<div class="skilllog-cards">`;
+    const renderCard = (s) => {
+        const isTagged = activeTags.has(s);
+        const gains = skillHistory
+            .map(e => ({ level: e.level, gain: e.gains[s] || 0, tagged: !!(e.tagged && e.tagged.includes(s)) }))
+            .filter(g => g.gain > 0);
+        const chips = gains.length
+            ? gains.map(g => `<span class="skilllog-chip${g.tagged ? ' skilllog-chip-tagged' : ''}">LV${g.level} +${g.gain}${g.tagged ? '★' : ''}</span>`).join('')
+            : '<span class="skilllog-chip skilllog-chip-empty">NO POINTS SPENT</span>';
+        return `<div class="skilllog-card${isTagged ? ' skilllog-card-tagged' : ''}">
+            <div class="skilllog-card-head">
+                <span class="skilllog-card-name">${isTagged ? '<span class="skilllog-name-star">★</span>' : ''}${s}</span>
+                <span class="skilllog-card-stats">TOTAL <b>${totals[s] > 0 ? '+' + totals[s] : '—'}</b> · FINAL <b>${finals[s]}</b></span>
+            </div>
+            <div class="skilllog-card-gains">${chips}</div>
+        </div>`;
+    };
+    if (taggedSkills.length) {
+        cardsHtml += `<div class="skilllog-card-section">★ TAGGED SKILLS</div>`;
+        taggedSkills.forEach(s => { cardsHtml += renderCard(s); });
+    }
+    if (untaggedSkills.length) {
+        cardsHtml += `<div class="skilllog-card-section">UNTAGGED SKILLS</div>`;
+        untaggedSkills.forEach(s => { cardsHtml += renderCard(s); });
+    }
+    cardsHtml += `<div class="skilllog-card-section">PTS BUDGET PER LEVEL</div>
+        <div class="skilllog-card-gains">${skillHistory.map(e => `<span class="skilllog-chip skilllog-chip-budget">LV${e.level} ${e.pointsTotal}</span>`).join('')}</div>`;
+    cardsHtml += `</div>`;
+    html += cardsHtml;
     html += `<div class="skilllog-footnote">★ = tagged skill (1 pt spent = 2 pts gained) &nbsp;·&nbsp; FINAL = current skill value including base + all bonuses</div>`;
 
     wrap.innerHTML = html;
@@ -1440,8 +1570,8 @@ function renderStartingTraitsList() {
         <div class="st-tag-chip ${isActive ? 'cond-active' : ''} ${locked ? 'creation-locked' : ''}">
             <span class="st-tag-name" onclick="openTraitDetailModal('${t.name}', {type:'starting', idx:${idx}})" style="cursor:pointer;">${t.name}${isConditional ? ' <span class="cond-icon">⚡</span>' : ''}</span>
             ${toggleHtml}
-            <button class="st-tag-detail-btn" onclick="openTraitDetailModal('${t.name}', {type:'starting', idx:${idx}})" title="View / Remove">?</button>
-            ${locked ? '' : `<button class="st-tag-remove" onclick="removeStartingTrait(${idx})" title="Remove trait">✕</button>`}
+            <button class="st-tag-detail-btn" onclick="openTraitDetailModal('${t.name}', {type:'starting', idx:${idx}})" title="View / Remove" aria-label="View or remove trait">?</button>
+            ${locked ? '' : `<button class="st-tag-remove" onclick="removeStartingTrait(${idx})" title="Remove trait" aria-label="Remove">✕</button>`}
         </div>`;
     }).join('');
 }
@@ -1449,6 +1579,11 @@ function renderStartingTraitsList() {
 function addStartingTrait(name) {
     if (isTraitsLocked()) { closeTraitModal(); showToast('STARTING TRAITS CANNOT CHANGE.', 3200); return; }
     if (startingTraits.some(t => t.name === name)) { closeTraitModal(); return; }
+    if (!canAddStartingTraitHardercore(name)) {
+        closeTraitModal();
+        showToast('HARDERCORE LIMIT: 5 STARTING TRAITS (WILD WASTELAND FREE)', 'warning');
+        return;
+    }
     startingTraits.push({ name });
     renderStartingTraitsList();
     updateAll();
@@ -1498,7 +1633,7 @@ function renderRewardPerksList() {
                 <span class="lvl-tag" style="background:rgba(255,180,50,0.15);color:#ffd080;border-color:rgba(255,180,50,0.3);">REWARD</span>
                 <span style="flex:1;padding:0 8px;font-size:0.8rem;color:#ffd080;white-space:normal;word-break:break-word;">${rp.name}</span>
                 ${toggleHtml}
-                <button onclick="removeRewardPerk(${idx})" style="color:rgba(255,80,80,0.8);background:none;border:1px solid rgba(255,0,0,0.3);font-size:0.6rem;padding:2px 7px;cursor:pointer;flex-shrink:0;">✕</button>
+                <button onclick="removeRewardPerk(${idx})" style="color:rgba(255,80,80,0.8);background:none;border:1px solid rgba(255,0,0,0.3);font-size:0.6rem;padding:2px 7px;cursor:pointer;flex-shrink:0;" aria-label="Remove">✕</button>
             </div>
             <input type="text" class="prog-notes-input" placeholder="NOTES..." value="${escHtml(rp.notes||'')}" oninput="rewardPerksList[${idx}].notes=this.value; triggerAutosave();">
         </div>`;
@@ -1567,15 +1702,23 @@ function removeRewardPerk(idx) {
 function renderInternalizedTraitsList() {
     const container = document.getElementById('internalized-traits-list');
     if (!container) return;
-    container.innerHTML = internalizedTraitsList.map((it, idx) => `
+    container.innerHTML = internalizedTraitsList.map((it, idx) => {
+        const lvl = Math.max(5, Math.min(50, Number(it.level) || 5));
+        return `
         <div class="prog-row">
             <div class="prog-card-header">
                 <span class="lvl-tag is-trait" style="background: rgba(150,80,255,0.15); color:#c8a0ff; border-color:rgba(150,80,255,0.3);">INTERNALIZED</span>
                 <span style="flex:1; padding: 0 8px; font-size:0.8rem; color:#c8a0ff;">${it.name}</span>
-                <button onclick="removeInternalizedTrait(${idx})" style="color:rgba(255,80,80,0.8);background:none;border:1px solid rgba(255,0,0,0.3);font-size:0.6rem;padding:2px 7px;cursor:pointer;">✕</button>
+                <label class="implant-level-ctrl" title="Level internalized (min 5)">
+                    <span class="implant-level-label">LVL</span>
+                    <input type="number" min="5" max="50" class="implant-level-input" value="${lvl}"
+                        onchange="internalizedTraitsList[${idx}].level=Math.max(5,Math.min(50,parseInt(this.value,10)||5)); syncInternalizedTraitGrantLevels(); renderInternalizedTraitsList(); updateOverview(); triggerAutosave();">
+                </label>
+                <button onclick="removeInternalizedTrait(${idx})" style="color:rgba(255,80,80,0.8);background:none;border:1px solid rgba(255,0,0,0.3);font-size:0.6rem;padding:2px 7px;cursor:pointer;">X</button>
             </div>
             <input type="text" class="prog-notes-input" placeholder="NOTES..." value="${escHtml(it.notes||'')}" oninput="internalizedTraitsList[${idx}].notes=this.value; triggerAutosave();">
-        </div>`).join('');
+        </div>`;
+    }).join('');
 }
 
 function openInternalizedModal() {
@@ -1612,11 +1755,24 @@ function renderInternalizedGrid(search) {
 }
 
 function addInternalizedTrait(name) {
-    internalizedTraitsList.push({ name, notes: '' });
+    internalizedTraitsList.push({ name, notes: '', level: Math.max(5, charLevel || 5) });
     closeInternalizedModal();
     renderInternalizedTraitsList();
     triggerAutosave();
     checkAndOfferTraitPerk(name);
+}
+
+function syncInternalizedTraitGrantLevels() {
+    // Keep bonus-perk rows granted by internalized traits at >= trait level
+    document.querySelectorAll('#extra-perk-list .prog-row[data-grant-trait]').forEach(row => {
+        const traitName = (row.getAttribute('data-grant-trait') || '').trim().toLowerCase();
+        const it = internalizedTraitsList.find(x => (x.name||'').trim().toLowerCase() === traitName);
+        if (!it) return;
+        const traitLvl = Math.max(5, Math.min(50, Number(it.level) || 5));
+        const cur = parseInt(row.getAttribute('data-grant-level') || '', 10);
+        const next = Math.max(traitLvl, Number.isFinite(cur) && cur > 0 ? cur : traitLvl);
+        row.setAttribute('data-grant-level', String(next));
+    });
 }
 
 function removeInternalizedTrait(idx) {
@@ -1640,7 +1796,7 @@ function sanitizeStr(s) {
         .replace(/javascript\s*:/gi, '')
         .replace(/on\w+\s*=/gi, '')
         .replace(/<[^>]+>/g, '')
-        .substring(0, 3000);
+        .substring(0, 6000);
 }
 
 /**
@@ -1665,6 +1821,8 @@ function sanitizeImport(d) {
     clean.name = sanitizeStr(d.name || '');
     clean.notes = sanitizeStr(d.notes || '');
     clean.mode = 'std';
+    clean.forceEnable = !!d.forceEnable;
+    clean.hardercore = !!d.hardercore;
     clean.origin = ['CW', 'MW'].includes(d.origin) ? d.origin : 'CW';
     clean.special = {};
     sKeys.forEach(k => {
@@ -1675,9 +1833,14 @@ function sanitizeImport(d) {
         clean[key] = Array.isArray(d[key]) ? d[key].map(v => !!v) : [];
     });
     clean.traits = Array.isArray(d.traits) ? d.traits.map(v => sanitizeStr(v || '')).slice(0, 20) : [];
-    clean.implantsTaken = (d.implantsTaken && typeof d.implantsTaken === 'object') ? Object.fromEntries(Object.entries(d.implantsTaken).filter(([k,v]) => typeof k === 'string' && typeof v === 'boolean')) : {};
+    clean.implantsTaken = (d.implantsTaken && typeof d.implantsTaken === 'object') ? Object.fromEntries(Object.entries(d.implantsTaken).filter(([k,v]) => {
+        if (typeof k !== 'string') return false;
+        if (v === true || v === false) return true;
+        if (typeof v === 'number' && Number.isFinite(v) && v >= 1) return true;
+        return false;
+    }).map(([k,v]) => [k, (v === false ? false : (v === true ? true : Math.max(1, Math.min(50, Math.floor(v)))))])) : {};
     clean.rewardPerksList = Array.isArray(d.rewardPerksList) ? d.rewardPerksList.slice(0,100).map(rp => ({ name: sanitizeStr(rp.name||''), notes: sanitizeStr(rp.notes||'') })) : [];
-    clean.internalizedTraitsList = Array.isArray(d.internalizedTraitsList) ? d.internalizedTraitsList.slice(0,50).map(it => ({ name: sanitizeStr(it.name||''), notes: sanitizeStr(it.notes||'') })) : [];
+    clean.internalizedTraitsList = Array.isArray(d.internalizedTraitsList) ? d.internalizedTraitsList.slice(0,50).map(it => ({ name: sanitizeStr(it.name||''), notes: sanitizeStr(it.notes||''), level: Math.max(5, Math.min(50, Math.floor(Number(it.level) || 5))) })) : [];
     clean.gearEffectsList = Array.isArray(d.gearEffectsList) ? d.gearEffectsList.slice(0, 200).map(ge =>
         (ge && typeof ge === 'object')
             ? { name: sanitizeStr(ge.name || ''), effect: sanitizeStr(ge.effect || ''), notes: sanitizeStr(ge.notes || ''), toggled: ge.toggled !== false }
@@ -1776,6 +1939,19 @@ function sanitizeImport(d) {
     clean.startingTraits = Array.isArray(d.startingTraits)
         ? d.startingTraits.slice(0, 10).map(t => ({ name: sanitizeStr(t && t.name ? t.name : '') })).filter(t => t.name)
         : [];
+    if (clean.hardercore) {
+        const kept = [];
+        let nonWw = 0;
+        for (const t of clean.startingTraits) {
+            const isWW = (t.name || '').trim().toLowerCase() === 'wild wasteland';
+            if (!isWW) {
+                if (nonWw >= 5) continue;
+                nonWw++;
+            }
+            kept.push(t);
+        }
+        clean.startingTraits = kept;
+    }
     clean.levelUpBonuses = Array.isArray(d.levelUpBonuses)
         ? d.levelUpBonuses.filter(v => ['hp','ap','cw'].includes(v))
         : [];
@@ -1790,10 +1966,13 @@ function sanitizeImport(d) {
 
 /* ===== TAB CONTROLLER ===== */
 const MORE_TABS = ['coll', 'uni', 'books', 'skilllog'];
+let _activeTab = null;
 
 function showTab(t) {
     const tabEl = document.getElementById('tab-' + t);
     if (!tabEl) return;
+    const isFirstShow = _activeTab === null;
+    _activeTab = t;
     document.querySelectorAll('.tab-content').forEach(c => c.style.display='none');
     document.querySelectorAll('.tab-nav button').forEach(b => b.classList.remove('active'));
     tabEl.style.display='block';
@@ -1824,7 +2003,22 @@ function showTab(t) {
     } else if (t === 'uni') {
         requestAnimationFrame(() => applyUniquesVisibility());
     }
+
+    // On mobile the whole page scrolls: the header, identity/S.P.E.C.I.A.L.
+    // panel and the active tab are stacked vertically. Bring the tab area into
+    // view whenever a tab is chosen (including re-tapping the active tab to
+    // return to its top) so the user is never left midway down a previous tab.
+    // Skip the initial boot call so the page opens at the top as before.
+    if (!isFirstShow && window.matchMedia('(max-width: 1024px)').matches) {
+        const mainPanel = document.querySelector('.main-panel');
+        if (mainPanel) {
+            const top = Math.max(0, mainPanel.getBoundingClientRect().top + window.scrollY - 8);
+            const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+            window.scrollTo({ top, behavior: reduced ? 'auto' : 'smooth' });
+        }
+    }
     
+    scheduleMobilePreviewSync();
     nsAudio.click();
 }
 
@@ -1833,6 +2027,72 @@ function toggleMobileMore() {
     const sheet = document.getElementById('mobile-more-sheet');
     if (!sheet) return;
     sheet.style.display = sheet.style.display === 'none' ? 'flex' : 'none';
+}
+
+/* ===== DESKTOP MOBILE-LAYOUT PREVIEW ===== */
+let _mobilePreviewOpen = false;
+let _previewSyncTimer = null;
+
+// Push the parent's live in-memory build and active tab into the iframe.
+function syncMobilePreviewBuild() {
+    if (MOBILE_PREVIEW || !_mobilePreviewOpen) return;
+    const frame = document.getElementById('mobile-preview-frame');
+    if (!frame || !frame.contentWindow) return;
+    try {
+        frame.contentWindow.postMessage({
+            type: 'NS_PREVIEW_SYNC',
+            build: collectData(),
+            tab: _activeTab
+        }, PREVIEW_TARGET_ORIGIN);
+    } catch (e) {
+        console.warn('Mobile preview sync failed:', e);
+    }
+}
+
+function scheduleMobilePreviewSync() {
+    if (MOBILE_PREVIEW || !_mobilePreviewOpen) return;
+    clearTimeout(_previewSyncTimer);
+    _previewSyncTimer = setTimeout(syncMobilePreviewBuild, 200);
+}
+
+function toggleMobilePreview() {
+    if (MOBILE_PREVIEW) return;
+    const overlay = document.getElementById('mobile-preview-overlay');
+    const frame = document.getElementById('mobile-preview-frame');
+    if (!overlay || !frame) return;
+    _mobilePreviewOpen = !_mobilePreviewOpen;
+    if (_mobilePreviewOpen) {
+        if (!frame.getAttribute('src') || frame.getAttribute('src') === 'about:blank') {
+            frame.src = location.pathname + '?mobilepreview=1';
+        } else {
+            // Frame already loaded — sync immediately and again on NS_PREVIEW_READY
+            syncMobilePreviewBuild();
+        }
+        overlay.style.display = 'flex';
+    } else {
+        overlay.style.display = 'none';
+    }
+}
+function setMobilePreviewSize(btn) {
+    if (!btn) return;
+    const w = parseInt(btn.dataset.w, 10);
+    const h = parseInt(btn.dataset.h, 10);
+    const device = document.getElementById('mobile-preview-device');
+    if (device && w > 0) {
+        device.style.width = w + 'px';
+        device.style.height = h > 0 ? `min(${h}px, calc(100vh - 90px))` : '';
+    }
+    document.querySelectorAll('.mp-size-btn').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+}
+// Legacy width-only helper — resolves the matching preset's height too
+function setMobilePreviewWidth(w, btn) {
+    const match = document.querySelector(`.mp-size-btn[data-w="${w}"]`);
+    setMobilePreviewSize(match || btn);
+}
+function reloadMobilePreview() {
+    const frame = document.getElementById('mobile-preview-frame');
+    if (frame) frame.src = location.pathname + '?mobilepreview=1&_r=' + Date.now();
 }
 
 /* Build Summary Drawer (Tablet/Laptop) */
@@ -1974,6 +2234,7 @@ function setMode(m, skipSave=false) {
 }
 
 function setOrigin(o, skipSave=false) {
+    if (!skipSave) clearArchetypeTheme();
     if (!skipSave) {
         regionalStorage[origin].quests = Array.from(document.querySelectorAll('#quest-list-container input')).map(i => i.checked);
         regionalStorage[origin].colls = Array.from(document.querySelectorAll('#coll-list input')).map(i => i.checked);
@@ -1986,6 +2247,8 @@ function setOrigin(o, skipSave=false) {
     }
     updateTransitBtn();
     if (_activeCustomTheme) document.body.classList.add('theme-' + _activeCustomTheme);
+    if (_activeArchetypeTheme) document.body.classList.add('theme-arch-' + _activeArchetypeTheme);
+    syncHardercoreLockdownClass();
     document.getElementById('btn-cw').classList.toggle('active', o==='CW');
     document.getElementById('btn-mw').classList.toggle('active', o==='MW');
     renderQuests();
@@ -2514,12 +2777,7 @@ function confirmLevelUp() {
     triggerAutosave();
     // Check if new level grants a perk and prompt
     const newLvl = charLevel;
-    let isPerkLevel;
-    if (hasBeenHumbled && humbledLevel > 0 && newLvl < humbledLevel) {
-        isPerkLevel = newLvl % 4 === 0;
-    } else {
-        isPerkLevel = newLvl % 2 === 0;
-    }
+    const isPerkLevel = isPerkLevelForCharLevel(newLvl);
     if (isPerkLevel) {
         showPerkLevelUpPrompt(newLvl);
     }
@@ -2640,7 +2898,8 @@ function renderUniqueArmor() {
     const div = document.getElementById('unique-armor-checklist'); div.innerHTML = '';
     Object.keys(uniqueArmorData).forEach(cat => {
         const safe = "a-" + cat.replace(/[&\s\(\)]+/g, '-').toLowerCase().replace(/-+/g,'-').replace(/-$/,'');
-        let h = `<div class="header-row" id="h-${safe}" onclick="toggleCollapse('${safe}')"><h2>${cat}</h2><span class="cat-pct" id="pct-${safe}">0%</span></div><div class="grid-tidy" data-category="${safe}">`;
+        const isCommon = cat.startsWith('COMMON ');
+        let h = `<div class="header-row" id="h-${safe}" onclick="toggleCollapse('${safe}')"><h2>${cat}</h2>${isCommon ? '<span class="cat-pct">REFERENCE</span>' : `<span class="cat-pct" id="pct-${safe}">0%</span>`}</div><div class="grid-tidy" data-category="${safe}">`;
         uniqueArmorData[cat].forEach(w => {
             const tmp = document.createElement('div'); tmp.innerHTML = w;
             const plainName = (tmp.querySelector('a') || tmp).textContent.trim();
@@ -2686,11 +2945,12 @@ function searchUniqueArmor() { applyUniquesVisibility(); }
 
 function renderUniques() {
     const div = document.getElementById('unique-weapon-checklist'); div.innerHTML = '';
-    const categoryOrder = ["PISTOLS & REVOLVERS", "SMGS & RIFLES", "SHOTGUNS", "BIG GUNS", "ENERGY WEAPONS", "EXPLOSIVES", "MELEE WEAPONS", "UNARMED"];
+    const categoryOrder = ["PISTOLS & REVOLVERS", "SMGS & RIFLES", "SHOTGUNS", "BIG GUNS", "ENERGY WEAPONS", "EXPLOSIVES", "MELEE WEAPONS", "UNARMED", "COMMON WEAPONS"];
     categoryOrder.forEach(cat => {
         if (uniqueWeaponData[cat]) {
             const safe = "u-" + cat.replace(/[&\s]+/g, '-').toLowerCase();
-            let h = `<div class="header-row" id="h-${safe}" onclick="toggleCollapse('${safe}')"><h2>${cat}</h2><span class="cat-pct" id="pct-${safe}">0%</span></div><div class="grid-tidy" data-category="${safe}">`;
+            const isCommon = cat.startsWith('COMMON ');
+            let h = `<div class="header-row" id="h-${safe}" onclick="toggleCollapse('${safe}')"><h2>${cat}</h2>${isCommon ? '<span class="cat-pct">REFERENCE</span>' : `<span class="cat-pct" id="pct-${safe}">0%</span>`}</div><div class="grid-tidy" data-category="${safe}">`;
             uniqueWeaponData[cat].forEach(w => {
                 // Extract plain text name from the anchor tag
                 const tmp = document.createElement('div'); tmp.innerHTML = w;
@@ -2759,6 +3019,8 @@ function renderCollectibles() {
 function calcCat(id) {
     // Book sections use data-driven calcCatBook instead
     if (id.startsWith('book-')) return;
+    // COMMON categories are reference lists, not collections: no completion percentage.
+    if (id === 'u-common-weapons' || id === 'a-common-apparel') return;
     const g = document.querySelector(`.grid-tidy[data-category="${id}"]`);
     if(!g) return;
     const checks = Array.from(g.querySelectorAll('input[type="checkbox"]'));
@@ -2835,11 +3097,11 @@ function computeBadges(){
         if(_catComplete('#coll-list','snow-dlc')) e.push({group:'COLLECTIBLES',label:'SNOWGLOBES: DLC', icon:'❅'});
     }
     const _si=IMPLANTS_DATA.filter(i=>i.cat==='special');
-    if(_si.length&&_si.every(i=>!!implantsTaken[i.name]))e.push({group:'BODY MODS',label:'ALL SPECIAL IMPLANTS',icon:'⚕'});
+    if(_si.length&&_si.every(i=>isImplantTaken(i.name)))e.push({group:'BODY MODS',label:'ALL SPECIAL IMPLANTS',icon:'⚕'});
     const _bi=IMPLANTS_DATA.filter(i=>i.cat==='body');
-    if(_bi.length&&_bi.every(i=>!!implantsTaken[i.name]))e.push({group:'BODY MODS',label:'ALL BODY IMPLANTS',icon:'⚕'});
+    if(_bi.length&&_bi.every(i=>isImplantTaken(i.name)))e.push({group:'BODY MODS',label:'ALL BODY IMPLANTS',icon:'⚕'});
     const _bmt=IMPLANTS_DATA.filter(i=>i.cat==='bigtmt');
-    if(_bmt.length&&_bmt.every(i=>!!implantsTaken[i.name]))e.push({group:'BODY MODS',label:'ALL BIG MT IMPLANTS',icon:'☆'});
+    if(_bmt.length&&_bmt.every(i=>isImplantTaken(i.name)))e.push({group:'BODY MODS',label:'ALL BIG MT IMPLANTS',icon:'☆'});
     [{safe:'main-quest',l:'MAIN QUEST (FO3)'},{safe:'dlc-operation-anchorage',l:'OP. ANCHORAGE'},
      {safe:'dlc-the-pitt',l:'THE PITT'},{safe:'dlc-broken-steel',l:'BROKEN STEEL'},
      {safe:'dlc-point-lookout',l:'POINT LOOKOUT'},{safe:'dlc-mothership-zeta',l:'MOTHERSHIP ZETA'}]
@@ -2951,15 +3213,162 @@ function renderLevelUpBonuses() {
     container.style.display = 'block';
 }
 
+function isHardercoreSheetClean() {
+    if (charLevel !== 1) return false;
+    if (hasBeenHumbled) return false;
+    if (Array.isArray(skillHistory) && skillHistory.length > 0) return false;
+    if (Array.isArray(levelUpBonuses) && levelUpBonuses.length > 0) return false;
+    if (Object.values(skillPoints || {}).some(v => (v || 0) !== 0)) return false;
+    if (Array.isArray(startingTraits) && startingTraits.some(t => t && t.name)) return false;
+    if (Array.isArray(rewardPerksList) && rewardPerksList.some(r => r && r.name)) return false;
+    if (Array.isArray(internalizedTraitsList) && internalizedTraitsList.some(r => r && r.name)) return false;
+    const anyExtraPerk = Array.from(document.querySelectorAll('#extra-perk-list .prog-name-input')).some(i => (i.value || '').trim());
+    if (anyExtraPerk) return false;
+    const anyLevelPerk = Array.from(document.querySelectorAll('#prog-list .prog-row:not(.trait-slot-row) .prog-name-input')).some(i => (i.value || '').trim());
+    if (anyLevelPerk) return false;
+    const anyLevelTrait = Array.from(document.querySelectorAll('#level-up-traits-list .trait-slot-row')).some(r => (r.getAttribute('data-chosen') || '').trim());
+    if (anyLevelTrait) return false;
+    return true;
+}
+
+function isHardercoreBlockedPerk(name) {
+    const n = (name || '').trim().toLowerCase();
+    return n === 'long haul' || n === 'cola comrade';
+}
+
+function hardercoreBlockedReason(perk) {
+    return (hardercore && isHardercoreBlockedPerk(perk && (perk.name || perk)))
+        ? 'DISABLED IN HARDERCORE'
+        : '';
+}
+
+function hardercoreStartingTraitCount(list) {
+    return (Array.isArray(list) ? list : []).filter(t => {
+        const n = ((t && t.name) || '').trim().toLowerCase();
+        return n && n !== 'wild wasteland';
+    }).length;
+}
+
+function canAddStartingTraitHardercore(name) {
+    if (!hardercore) return true;
+    const n = (name || '').trim().toLowerCase();
+    if (!n || n === 'wild wasteland') return true;
+    return hardercoreStartingTraitCount(startingTraits) < 5;
+}
+
+function hardercoreStartingTraitCapReason(name, list) {
+    if (!hardercore || _traitSlotId !== '__starting__') return '';
+    const n = (name || '').trim().toLowerCase();
+    if (!n || n === 'wild wasteland') return '';
+    return hardercoreStartingTraitCount(list || startingTraits) >= 5
+        ? 'HARDERCORE LIMIT: 5 STARTING TRAITS (WILD WASTELAND FREE)'
+        : '';
+}
+
+function getPerkCadenceInterval() {
+    return hardercore ? 3 : 2;
+}
+
+function isPerkLevelForCharLevel(lvl) {
+    if (hasBeenHumbled && humbledLevel > 0 && lvl < humbledLevel) {
+        return hardercore ? false : (lvl % 4 === 0);
+    }
+    return lvl % getPerkCadenceInterval() === 0;
+}
+
+function syncHardercoreLockdownClass() {
+    document.body.classList.toggle('theme-vault-lockdown', !!hardercore);
+}
+
+let _vaultLockdownTimer = null;
+function closeVaultLockdownOverlay() {
+    if (_vaultLockdownTimer) { clearTimeout(_vaultLockdownTimer); _vaultLockdownTimer = null; }
+    const overlay = document.getElementById('vault-lockdown-overlay');
+    if (!overlay) return;
+    overlay.classList.add('lockdown-exit');
+    _vaultLockdownTimer = setTimeout(() => {
+        overlay.style.display = 'none';
+        overlay.classList.remove('lockdown-exit');
+        const prompt = document.getElementById('vault-lockdown-prompt');
+        const engaged = document.getElementById('vault-lockdown-engaged');
+        if (prompt) prompt.style.display = 'block';
+        if (engaged) engaged.style.display = 'none';
+        _vaultLockdownTimer = null;
+    }, 400);
+}
+
+function openVaultLockdownPrompt() {
+    const overlay = document.getElementById('vault-lockdown-overlay');
+    if (!overlay) return;
+    const prompt = document.getElementById('vault-lockdown-prompt');
+    const engaged = document.getElementById('vault-lockdown-engaged');
+    if (prompt) prompt.style.display = 'block';
+    if (engaged) engaged.style.display = 'none';
+    overlay.classList.remove('lockdown-exit');
+    overlay.style.display = 'flex';
+}
+
+function cancelHardercore() {
+    closeVaultLockdownOverlay();
+    showToast('HARDERCORE NOT APPLIED', 'info', 2200);
+}
+
+function confirmHardercore() {
+    if (hardercore || !isHardercoreSheetClean()) { cancelHardercore(); return; }
+    hardercore = true;
+    updateHardercoreUI();
+    renderProgression();
+    reCheckAllPerkRows();
+    renderHumbledBanner();
+    updateAll();
+    triggerAutosave();
+    showToast('HARDERCORE ENABLED - LOCKED FOR THIS SHEET', 'warning');
+    const prompt = document.getElementById('vault-lockdown-prompt');
+    const engaged = document.getElementById('vault-lockdown-engaged');
+    if (prompt) prompt.style.display = 'none';
+    if (engaged) engaged.style.display = 'block';
+    if (_vaultLockdownTimer) clearTimeout(_vaultLockdownTimer);
+    _vaultLockdownTimer = setTimeout(() => closeVaultLockdownOverlay(), 1100);
+}
+
+function updateHardercoreUI() {
+    const btn = document.getElementById('btn-hardercore');
+    if (btn) {
+        btn.classList.toggle('active', !!hardercore);
+        btn.textContent = hardercore ? 'ON' : 'OFF';
+        const locked = !!hardercore;
+        btn.disabled = locked;
+        btn.title = locked ? 'HARDERCORE IS LOCKED FOR THIS SHEET. RESET TO EMPTY SHEET TO CHANGE.' : 'ENABLE HARDERCORE (CLEAN EMPTY SHEET ONLY)';
+    }
+    const badge = document.getElementById('lockdown-badge');
+    if (badge) badge.style.display = hardercore ? 'flex' : 'none';
+    const note = document.getElementById('hardercore-lock-note');
+    if (note) note.style.display = hardercore ? 'inline-block' : 'none';
+    syncHardercoreLockdownClass();
+}
+
+function toggleHardercore() {
+    if (hardercore) {
+        showAlertDialog({ title: 'HARDERCORE LOCKED', message: 'Hardercore is locked for the duration of this character sheet. Use "Reset to empty sheet" to start a new normal sheet.' });
+        return;
+    }
+    if (!isHardercoreSheetClean()) {
+        showAlertDialog({ title: 'CLEAN SHEET REQUIRED', message: 'Hardercore can only be enabled on a clean, empty character sheet (level 1, no spent skills/level-ups/perks/traits, not humbled). Reset to an empty sheet first.' });
+        return;
+    }
+    openVaultLockdownPrompt();
+}
+
 function getSPECIALPool() {
-    // Head trauma permanently removes 1 point from each chosen stat — shrink the pool to match
+    // Head trauma permanently removes 1 point from each chosen stat - shrink the pool to match
     const lost = Object.values(humbledReductions || {}).reduce((a, b) => a + (b ? 1 : 0), 0);
-    return Math.max(0, 33 - lost);
+    const base = hardercore ? 30 : 33;
+    return Math.max(0, base - lost);
 }
 function getSpecialRemaining() {
     const pool = getSPECIALPool();
     let ib = 0, itb = 0;
-    IMPLANTS_DATA.forEach(i => { if (i.cat === 'special' && i.stat && implantsTaken[i.name]) ib++; });
+    IMPLANTS_DATA.forEach(i => { if (i.cat === 'special' && i.stat && isImplantTaken(i.name)) ib++; });
     document.querySelectorAll('#prog-list .prog-row:not(.trait-slot-row), #extra-perk-list .prog-row').forEach(r => {
         if (/^Intense Training \(\+1 /i.test(r.querySelector('.prog-name-input')?.value || '')) itb++;
     });
@@ -2977,7 +3386,10 @@ function getTraitForceIcon(name) {
 /* ===== COMPANION RECRUITMENT ===== */
 function companionCapacity() {
     const val = special.CHA;
-    let slots = val >= 10 ? 3 : val >= 7 ? 2 : val >= 4 ? 1 : 0;
+    // Hardercore: one follower at 5 CHA, two at 10 CHA; Magnetic Personality still adds +1.
+    const slots = hardercore
+        ? (val >= 10 ? 2 : val >= 5 ? 1 : 0)
+        : (val >= 10 ? 3 : val >= 7 ? 2 : val >= 4 ? 1 : 0);
     return slots + (hasMagneticPersonalityPerk() ? 1 : 0);
 }
 function _companionEntry(c) { return COMPANIONS_DATA.find(x => x.name === c.name); }
@@ -3102,7 +3514,7 @@ function renderCompanionsPanel() {
                 <div class="companion-panel-name companion-name-btn" onclick="openCompanionZoom('${_escQuote(c.name)}')">${c.name}<span class="companion-origin-tag tag-${d ? d.origin : 'CW'}">${d ? d.origin : ''}</span></div>
                 ${butchTxt}
             </div>
-            <button class="companion-remove-btn" title="Dismiss" onclick="event.stopPropagation(); removeCompanion('${_escQuote(c.name)}')">✕</button>
+            <button class="companion-remove-btn" title="Dismiss" onclick="event.stopPropagation(); removeCompanion('${_escQuote(c.name)}')" aria-label="Remove">✕</button>
         </div>`;
     }).join('') + `<div style="margin-top:6px; font-size:0.68rem; color:rgba(255,255,255,0.35);">${companions.length} / ${cap} SLOT${cap !== 1 ? 'S' : ''} USED${cap - companions.length > 0 ? ' — ' + (cap - companions.length) + ' OPEN' : ''}${hasMagneticPersonalityPerk() ? ' — MAGNETIC PERSONALITY: +1 SLOT' : ''}</div>`;
 }
@@ -3132,8 +3544,9 @@ function updateAll() {
     if (tagsNote) tagsNote.style.display = locked ? 'inline-block' : 'none';
     const traitsNote = document.getElementById('traits-lock-note');
     if (traitsNote) traitsNote.style.display = isTraitsLocked() ? 'inline-block' : 'none';
+    updateHardercoreUI();
     const pool = getSPECIALPool();
-    let _ib=0; IMPLANTS_DATA.forEach(i=>{if(i.cat==='special'&&i.stat&&implantsTaken[i.name])_ib++;});
+    let _ib=0; IMPLANTS_DATA.forEach(i=>{if(i.cat==='special'&&i.stat&&isImplantTaken(i.name))_ib++;});
     // Cache the prog-row query — used for IT tracking and perks overview
     const _progRows = document.querySelectorAll('#prog-list .prog-row:not(.trait-slot-row), #extra-perk-list .prog-row');
     let _itb=0;
@@ -3162,7 +3575,7 @@ function updateAll() {
     }
     // Build per-stat implant bonus lookup
     const implantBonus = {STR:0,PER:0,END:0,CHA:0,INT:0,AGI:0,LCK:0};
-    IMPLANTS_DATA.forEach(i => { if (i.cat==='special' && i.stat && implantsTaken[i.name]) implantBonus[i.stat]++; });
+    IMPLANTS_DATA.forEach(i => { if (i.cat==='special' && i.stat && isImplantTaken(i.name)) implantBonus[i.stat]++; });
 
     document.getElementById('special-list').innerHTML = sKeys.map(k => {
         const td  = specialDelta[k] || 0;
@@ -3243,9 +3656,9 @@ function updateAll() {
                 ${deltaBadge}
             </div>
             <div class="spec-card-mid">
-                <button class="special-btn" onclick="mod('${k}',-1)" ${isCreationLocked()||special[k]<=1?'disabled':''}>−</button>
+                <button class="special-btn" onclick="mod('${k}',-1)" aria-label="Decrease ${k}" ${isCreationLocked()||special[k]<=1?'disabled':''}>−</button>
                 <span class="spec-val special-val">${dispVal}</span>
-                <button class="special-btn" onclick="mod('${k}',1)" ${isCreationLocked()||rem<=0 || special[k]>=10?'disabled':''}>+</button>
+                <button class="special-btn" onclick="mod('${k}',1)" aria-label="Increase ${k}" ${isCreationLocked()||rem<=0 || special[k]>=10?'disabled':''}>+</button>
                 ${hasBonus ? `<span class="spec-eq-badge" title="${bonusTooltip}">= ${effectiveTotal}</span>` : ''}
             </div>
             ${detailedBadges}
@@ -3302,10 +3715,25 @@ function updateAll() {
             const perk = PERKS_DATA.find(p => p.name.trim().toUpperCase() === perkName.trim().toUpperCase());
             if (!perk) return ''; // Not a standard perk
             const meets = meetsRequirements(perk);
-            return meets 
-                ? '<span class="ov-req-indicator ov-req-met" title="REQUIREMENTS CURRENTLY MET">✓</span>'
-                : '<span class="ov-req-indicator ov-req-unmet" title="FORCED INTO BUILD — REQUIREMENTS NOT MET">⚡</span>';
+            return meets
+                ? '<span class="ov-req-indicator ov-req-met" title="REQUIREMENTS CURRENTLY MET">&#10003;</span>'
+                : '<span class="ov-req-indicator ov-req-unmet" title="FORCED INTO BUILD - REQUIREMENTS NOT MET">!</span>';
         }
+        function fmtLevel(level) {
+            return (typeof level === 'number' && isFinite(level) && level < 1e8) ? `LVL ${level}` : 'LVL \u2014';
+        }
+        function entry(level, name, label, opts) {
+            const safe = encodeURIComponent(baseName(name || '')).replace(/'/g, '%27');
+            const clickable = opts && opts.clickable !== false;
+            const indent = opts && opts.indent ? ' style="padding-left:18px;"' : '';
+            const req = (opts && opts.req) ? opts.req : '';
+            const note = (opts && opts.note) ? ` <span style="opacity:0.55;font-size:0.6rem;">${opts.note}</span>` : '';
+            const cls = clickable ? 'ov-entry ov-entry-clickable' : 'ov-entry';
+            const onclick = clickable ? ` onclick="ovPerkClick('${safe}')" title="CLICK FOR DETAILS"` : '';
+            const icon = (opts && opts.icon) ? `<span class="ov-type-icon">${opts.icon}</span>` : '';
+            return `<div class="${cls}"${indent}${onclick}><span class="ov-lvl">${fmtLevel(level)}</span><span class="ov-perk-name">${icon}${req}${name}${note}</span><span class="ov-perk-note">${label}</span></div>`;
+        }
+
         // Map level-up trait -> granted bonus perk name (rows carry data-grant-trait)
         const bonusMap = new Map();
         Array.from(document.querySelectorAll('#extra-perk-list .prog-row')).forEach(r => {
@@ -3319,72 +3747,81 @@ function updateAll() {
                 .map(r => (r.getAttribute('data-chosen') || '').trim())
                 .filter(Boolean)
         );
-        // Merged chronological list: perks + traits ordered by level, tail items at the end
+        // Merged chronological list
         const entries = [];
         let seq = 0;
         function pushEntry(level, html, name) { entries.push({ level, seq: seq++, html, name: name || '' }); }
+
+        // Perks
         Array.from(document.querySelectorAll('#prog-list .prog-row')).forEach(r => {
             const lvlTag = r.querySelector('.lvl-tag')?.innerText || '';
             const val = r.querySelector('.prog-name-input')?.value || '';
             if (!val) return;
             const lvlNum = parseInt((lvlTag.match(/\d+/) || [''])[0]) || 0;
             const reqIndicator = getReqIndicator(baseName(val));
-            // Annotate Tag! perk with chosen 4th skill
             const isTagPerk = baseName(val).trim().toUpperCase() === 'TAG!';
-            const tagAnnotation = (isTagPerk && _fourthTagSkill) ? `<span style="font-size:0.6rem;color:rgba(255,200,80,0.8);margin-left:5px;letter-spacing:0.5px;">- ${_fourthTagSkill}</span>` : '';
-            // always set onclick — ovPerkClick will look up across all data sources
-            pushEntry(lvlNum, `<div class="ov-entry ov-entry-clickable" onclick="ovPerkClick('${encodeURIComponent(baseName(val))}')" title="CLICK FOR DETAILS"><span>${reqIndicator}${val}${tagAnnotation}</span><span style="opacity:0.5;">${lvlTag}</span></div>`, baseName(val));
+            const tagAnnotation = (isTagPerk && _fourthTagSkill) ? ` - ${_fourthTagSkill}` : '';
+            pushEntry(lvlNum, entry(lvlNum, val + tagAnnotation, 'PERK', { req: reqIndicator }), baseName(val));
         });
+
+        // Level-up traits + nested bonus perks
         Array.from(document.querySelectorAll('#level-up-traits-list .trait-slot-row')).forEach(r => {
             const n = r.getAttribute('data-chosen') || '';
             if (!n) return;
             const lvlNum = parseInt(((r.querySelector('.lvl-tag')?.innerText || '').match(/\d+/) || [''])[0]) || 0;
-            const td = TRAITS_DATA.find(x => x.name.trim().toLowerCase() === n.trim().toLowerCase());
-            const lvlDisplay = lvlNum ? 'LVL ' + lvlNum + ' TRAIT' : '';
-            pushEntry(lvlNum, `<div class="ov-entry ov-entry-clickable" onclick="ovPerkClick('${encodeURIComponent(n)}')" title="${td ? 'CLICK FOR TRAIT DETAILS' : 'CLICK FOR DETAILS'}"><span>▸ ${n}</span><span style="opacity:0.5; color:#a0cfff;">${lvlDisplay}</span></div>`);
-            // Nest a perk-granting trait's bonus perk directly beneath it
+            pushEntry(lvlNum, entry(lvlNum, n, 'TRAIT', { icon: '&#9670;' }), n);
             const bonusPerk = bonusMap.get(n);
             if (bonusPerk) {
                 const reqBonus = getReqIndicator(baseName(bonusPerk));
-                pushEntry(lvlNum, `<div class="ov-entry ov-entry-clickable" style="margin-left:14px;" onclick="ovPerkClick('${encodeURIComponent(baseName(bonusPerk))}')" title="CLICK FOR DETAILS"><span>└ ${reqBonus}${bonusPerk}</span><span style="opacity:0.5; color:#a0cfff;">BONUS</span></div>`, baseName(bonusPerk));
+                pushEntry(lvlNum, entry(lvlNum, bonusPerk, 'BONUS PERK', { req: reqBonus, indent: true, icon: '&#8627;' }), baseName(bonusPerk));
             }
         });
+
+        // Reward perks
+        rewardPerksList.forEach(rp => {
+            if (!rp || !rp.name) return;
+            const reqIndicator = getReqIndicator(rp.name);
+            pushEntry(1e9, entry(1e9, rp.name, 'REWARD', { req: reqIndicator }), rp.name);
+        });
+
+        // Internalized traits (level tracked, min 5)
+        internalizedTraitsList.forEach(it => {
+            if (!it || !it.name) return;
+            const n = it.name;
+            const lvl = Math.max(5, Math.min(50, Number(it.level) || 5));
+            pushEntry(lvl, entry(lvl, n, 'INT. TRAIT', { icon: '&#9670;' }), n);
+        });
+
         // Standalone bonus perks (not nested under a chosen level-up trait)
         Array.from(document.querySelectorAll('#extra-perk-list .prog-row')).forEach(r => {
             const t = r.getAttribute('data-grant-trait') || '';
             const val = r.querySelector('.prog-name-input')?.value || '';
             if (!val) return;
             if (t && chosenLevelTraits.has(t)) return; // already emitted beneath the trait
+            // If granted by an internalized trait, tie to that trait's level (trait must be >= perk level)
+            const itMatch = t ? internalizedTraitsList.find(it => (it.name||'').trim().toLowerCase() === t.trim().toLowerCase()) : null;
+            const itLevel = itMatch ? Math.max(5, Math.min(50, Number(itMatch.level) || 5)) : null;
+            const rowLevelAttr = parseInt(r.getAttribute('data-grant-level') || '', 10);
+            const perkLevelNum = Number.isFinite(rowLevelAttr) && rowLevelAttr > 0 ? rowLevelAttr : (itLevel || 1e9);
+            // Enforce: internalized trait level must be >= perk taken level
+            const finalLevel = (itLevel !== null) ? Math.max(perkLevelNum === 1e9 ? itLevel : perkLevelNum, itLevel) : perkLevelNum;
             const reqIndicator = getReqIndicator(baseName(val));
-            pushEntry(1e9, `<div class="ov-entry ov-entry-clickable" onclick="ovPerkClick('${encodeURIComponent(baseName(val))}')" title="CLICK FOR DETAILS"><span>${reqIndicator}${val}</span><span style="opacity:0.5; color:#a0cfff;">BONUS</span></div>`, baseName(val));
+            pushEntry(finalLevel, entry(finalLevel, val, 'BONUS PERK', { req: reqIndicator, icon: '&#8627;', indent: !!itMatch }), baseName(val));
         });
-        rewardPerksList.forEach(rp => {
-            const reqIndicator = getReqIndicator(rp.name);
-            pushEntry(1e9, `<div class="ov-entry ov-entry-clickable" onclick="ovPerkClick('${encodeURIComponent(rp.name)}')" title="CLICK FOR DETAILS"><span>${reqIndicator}${rp.name}</span><span style="opacity:0.5; color:#ffd080;">REWARD</span></div>`, rp.name);
-        });
-        internalizedTraitsList.forEach(it => {
-            pushEntry(1e9, `<div class="ov-entry ov-entry-clickable" onclick="ovPerkClick('${encodeURIComponent(it.name)}')" title="CLICK FOR DETAILS"><span>${it.name}</span><span style="opacity:0.5; color:#c8a0ff;">INT.</span></div>`);
-        });
+
         entries.sort((a, b) => (a.level - b.level) || (a.seq - b.seq));
         // Rank numerals: annotate every instance of a repeated perk (I, II, III...)
         const rankTotals = {};
         entries.forEach(e => { if (e.name) rankTotals[e.name] = (rankTotals[e.name] || 0) + 1; });
         const rankSeen = {};
         const ROMAN = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X'];
-        // Insertion point for the numeral: immediately AFTER the perk name on the
-        // NAME side (first span), hopping any req-indicator span in front of it —
-        // NOT after the LVL tag, where it juts out.
         function nameSideInsert(html, name) {
+            const nameSpan = html.indexOf('class="ov-perk-name"');
+            const searchFrom = nameSpan >= 0 ? nameSpan : 0;
+            const k = html.indexOf(name, searchFrom);
+            if (k >= 0) return k + name.length;
             const s1 = html.indexOf('<span');
             const gt = html.indexOf('>', s1 + 5);
-            let end = gt + 1;
-            while (html.indexOf('<span', end) === end) {
-                const c = html.indexOf('</span>', end);
-                if (c < 0) break;
-                end = c + '</span>'.length;
-            }
-            const k = html.indexOf(name, end);
-            if (k >= 0) return k + name.length;
             return gt + 1;
         }
         return entries.map(e => {
@@ -3416,9 +3853,11 @@ function updateAll() {
     // Implants overview
     const ovImplants = document.getElementById('ov-implants');
     if (ovImplants) {
-        const takenList = Object.entries(implantsTaken).filter(([k,v]) => v).map(([k]) => {
+        const takenList = Object.entries(implantsTaken).filter(([k,v]) => v === true || (typeof v === 'number' && v > 0)).map(([k,v]) => {
             const imp = IMPLANTS_DATA.find(i => i.name === k);
-            return imp ? `<div class="ov-entry"><span>${imp.name}${imp.cat==='special'&&imp.stat?' (+1 '+imp.stat+')':''}</span></div>` : '';
+            const lvl = (typeof v === 'number' && !Number.isNaN(v)) ? Math.max(1, Math.round(v)) : 1;
+            const statNote = imp && imp.cat==='special'&&imp.stat ? ` (+1 ${imp.stat})` : '';
+            return imp ? `<div class="ov-entry"><span class="ov-lvl">LVL ${lvl}</span><span>${imp.name}${statNote}</span></div>` : `<div class="ov-entry"><span class="ov-lvl">LVL ${lvl}</span><span>${k}</span></div>`;
         }).join('');
         ovImplants.innerHTML = takenList || '<span style="opacity:0.35;">NONE</span>';
     }
@@ -3509,6 +3948,7 @@ function updateAll() {
     
     // Update level-up bonuses distribution display
     renderLevelUpBonuses();
+    scheduleMobilePreviewSync();
     } finally { endBonusCache(); }
 }
 
@@ -3522,7 +3962,7 @@ function mod(k, v) {
         // clicks between renders can't overshoot allocations. IT rows and implants
         // live inside special[] already, so subtract them from the "allocated" count.
         let ib = 0, itb = 0;
-        IMPLANTS_DATA.forEach(i => { if (i.cat === 'special' && i.stat && implantsTaken[i.name]) ib++; });
+        IMPLANTS_DATA.forEach(i => { if (i.cat === 'special' && i.stat && isImplantTaken(i.name)) ib++; });
         document.querySelectorAll('#prog-list .prog-row:not(.trait-slot-row), #extra-perk-list .prog-row').forEach(r => {
             if (/^Intense Training \(\+1 /i.test(r.querySelector('.prog-name-input')?.value || '')) itb++;
         });
@@ -3752,9 +4192,10 @@ function onProgNameInput(input) {
     // If empty, just hide
     if (!query) { dropdown.style.display = 'none'; dropdown.innerHTML = ''; return; }
 
-    // Filter perks
+    // Filter perks (Hardercore-disabled perks never appear in autocomplete)
     const matches = PERKS_DATA.filter(p =>
-        p.name.toUpperCase().includes(query) || p.req.toUpperCase().includes(query)
+        !hardercoreBlockedReason(p) &&
+        (p.name.toUpperCase().includes(query) || p.req.toUpperCase().includes(query))
     ).slice(0, 12);
 
     if (!matches.length) {
@@ -3809,6 +4250,11 @@ function scheduleCloseAC(input) {
     _acCloseTimer = setTimeout(() => {
         const row = input.closest('.prog-row');
         if (row) { const d = row.querySelector('.prog-ac-dropdown'); if(d) d.style.display='none'; }
+        if (hardercore && isHardercoreBlockedPerk((input.value || '').trim())) {
+            input.value = '';
+            showToast('PERK DISABLED IN HARDERCORE', 'warning');
+            reCheckAllPerkRows();
+        }
         triggerAutosave();
     }, 180);
 }
@@ -3834,6 +4280,48 @@ function getCachedBonuses() {
  * Base = allocated points + permanent trait bonuses + permanent perk bonuses.
  * Conditional toggle bonuses are EXCLUDED — they must never count toward requirements.
  */
+function _implantBonusAll() {
+    const b = {STR:0,PER:0,END:0,CHA:0,INT:0,AGI:0,LCK:0};
+    IMPLANTS_DATA.forEach(i => { if (i.cat==='special' && i.stat && isImplantTaken(i.name)) b[i.stat]++; });
+    return b;
+}
+function _implantBonusAtLevel(level) {
+    const b = {STR:0,PER:0,END:0,CHA:0,INT:0,AGI:0,LCK:0};
+    IMPLANTS_DATA.forEach(i => {
+        if (i.cat!=='special' || !i.stat || !isImplantTaken(i.name)) return;
+        const lv = implantTakenLevel(i.name);
+        if (level == null || lv <= level) b[i.stat]++;
+    });
+    return b;
+}
+function _itBonusAll() {
+    const b = {STR:0,PER:0,END:0,CHA:0,INT:0,AGI:0,LCK:0};
+    const rows = document.querySelectorAll('#prog-list .prog-row:not(.trait-slot-row), #extra-perk-list .prog-row');
+    rows.forEach(r => {
+        const v = r.querySelector('.prog-name-input')?.value || '';
+        const m = v.match(/^Intense Training \(\+1 (STR|PER|END|CHA|INT|AGI|LCK)\)/i);
+        if (m) b[m[1].toUpperCase()]++;
+    });
+    return b;
+}
+function _itBonusAtLevel(level) {
+    const b = {STR:0,PER:0,END:0,CHA:0,INT:0,AGI:0,LCK:0};
+    const rows = document.querySelectorAll('#prog-list .prog-row:not(.trait-slot-row), #extra-perk-list .prog-row');
+    rows.forEach(r => {
+        const v = r.querySelector('.prog-name-input')?.value || '';
+        const m = v.match(/^Intense Training \(\+1 (STR|PER|END|CHA|INT|AGI|LCK)\)/i);
+        if (!m) return;
+        const rowLvl = parseInt((r.querySelector('.lvl-tag')?.textContent || '').match(/\d+/)?.[0] || '0', 10);
+        if (level == null || rowLvl <= level) b[m[1].toUpperCase()]++;
+    });
+    return b;
+}
+
+/**
+ * Returns the BASE value of a SPECIAL stat for PERK ELIGIBILITY purposes.
+ * Base = allocated points + permanent trait bonuses + permanent perk bonuses.
+ * Conditional toggle bonuses are EXCLUDED — they must never count toward requirements.
+ */
 function effectiveSpecial(key) {
     const base = special[key] ?? 0;
     const c = getCachedBonuses();
@@ -3842,11 +4330,19 @@ function effectiveSpecial(key) {
     return Math.max(1, base + td + pd);
 }
 
-/**
- * Returns the MODIFIED (display) value of a SPECIAL stat.
- * Includes all conditional toggle bonuses on top of the base.
- * Used only for rendering — NEVER for eligibility checks.
- */
+function effectiveSpecialAtLevel(key, level) {
+    const base = special[key] ?? 0;
+    const c = getCachedBonuses();
+    const td = c.trait.specialDelta[key] ?? 0;
+    const pd = c.perk.perkSpecialDelta[key] ?? 0;
+    const impAll = _implantBonusAll();
+    const itAll = _itBonusAll();
+    const impAt = _implantBonusAtLevel(level);
+    const itAt = _itBonusAtLevel(level);
+    const trueBase = base - (impAll[key] || 0) - (itAll[key] || 0);
+    return Math.max(1, trueBase + td + pd + (impAt[key] || 0) + (itAt[key] || 0));
+}
+
 function modifiedSpecial(key) {
     const base = effectiveSpecial(key);
     const { specDelta } = getCachedBonuses().cond;
@@ -3893,21 +4389,23 @@ function refreshSPECIALDisplay() {
 
 // Returns whether a single OR-part of a requirement string is met
 // ALWAYS uses BASE stats (no conditional toggles) for strict eligibility
-function parsePartMet(part) {
+function parsePartMet(part, atLevel) {
     const p = part.trim();
     // SPECIAL cap: "STR < 6"
     const capM = p.match(/\b(STR|PER|END|CHR|INT|AGL|LCK)\s*<\s*(\d+)/i);
     if (capM) {
         const key = REQ_STAT_MAP[capM[1].toUpperCase()];
-        return key ? effectiveSpecial(key) < parseInt(capM[2]) : true; // effectiveSpecial = BASE only
+        const val = (atLevel == null) ? effectiveSpecial(key) : effectiveSpecialAtLevel(key, atLevel);
+        return key ? val < parseInt(capM[2]) : true;
     }
     // SPECIAL min: "STR 7"
     const specM = p.match(/\b(STR|PER|END|CHR|INT|AGL|LCK)\s+(\d+)/i);
     if (specM) {
         const key = REQ_STAT_MAP[specM[1].toUpperCase()];
-        return key ? effectiveSpecial(key) >= parseInt(specM[2]) : true; // BASE only
+        const val = (atLevel == null) ? effectiveSpecial(key) : effectiveSpecialAtLevel(key, atLevel);
+        return key ? val >= parseInt(specM[2]) : true;
     }
-    // Skill requirement — use base skill (no conditional toggles)
+    // Skill requirement - use base skill (no conditional toggles)
     for (const { pattern, skill } of SKILL_REQ_MAP) {
         const m = p.match(pattern);
         if (m) return skillBaseForEligibility(skill) >= parseInt(m[1]);
@@ -3918,7 +4416,8 @@ function parsePartMet(part) {
 
 // Cache pre-parsed perk requirements (re-parsing 200+ perk strings on every render is wasteful)
 const _reqCache = new WeakMap();
-function meetsRequirements(perk) {
+function meetsRequirements(perk, atLevel) {
+    if (hardercoreBlockedReason(perk)) return false;
     let parsed = _reqCache.get(perk);
     if (!parsed) {
         const req = perk.req;
@@ -3929,9 +4428,10 @@ function meetsRequirements(perk) {
         };
         _reqCache.set(perk, parsed);
     }
-    if (parsed.level && charLevel < parsed.level) return false;
+    const lvl = (atLevel == null) ? charLevel : atLevel;
+    if (parsed.level && lvl < parsed.level) return false;
     for (const parts of parsed.partsArrays) {
-        if (!parts.some(part => parsePartMet(part))) return false;
+        if (!parts.some(part => parsePartMet(part, lvl))) return false;
     }
     return true;
 }
@@ -3940,6 +4440,8 @@ function checkPerkRequirements(row, perk) {
     const warningEl = row.querySelector('.prog-req-warning');
     if (!warningEl) return;
     const failures = [];
+    const blockedReason = hardercoreBlockedReason(perk);
+    if (blockedReason) failures.push(blockedReason);
     let parsed = _reqCache.get(perk);
     if (!parsed) {
         const req = perk.req;
@@ -3951,22 +4453,23 @@ function checkPerkRequirements(row, perk) {
         _reqCache.set(perk, parsed);
     }
 
+    const rowLvl = parseInt((row.querySelector('.lvl-tag')?.textContent || '').match(/\d+/)?.[0] || '0');
     // Level check
     if (parsed.level) {
-        const rowLvl = parseInt((row.querySelector('.lvl-tag')?.textContent || '').match(/\d+/)?.[0] || '0');
         if (rowLvl > 0 && rowLvl < parsed.level)
             failures.push(`Level: slot is Lvl ${rowLvl}, perk needs Lvl ${parsed.level}`);
     }
 
     // AND-grouped requirement chunks
+    const reqLevel = rowLvl > 0 ? rowLvl : charLevel;
     for (const parts of parsed.partsArrays) {
-        const anyMet = parts.some(part => parsePartMet(part));
+        const anyMet = parts.some(part => parsePartMet(part, reqLevel));
         if (!anyMet) {
             const desc = parts.map(part => {
                 const capM = part.match(/\b(STR|PER|END|CHR|INT|AGL|LCK)\s*<\s*(\d+)/i);
-                if (capM) { const k=REQ_STAT_MAP[capM[1].toUpperCase()]; return `${STAT_FULL[capM[1].toUpperCase()]||capM[1]} < ${capM[2]} (have ${effectiveSpecial(k)})`; }
+                if (capM) { const k=REQ_STAT_MAP[capM[1].toUpperCase()]; return `${STAT_FULL[capM[1].toUpperCase()]||capM[1]} < ${capM[2]} (have ${effectiveSpecialAtLevel(k, reqLevel)})`; }
                 const specM = part.match(/\b(STR|PER|END|CHR|INT|AGL|LCK)\s+(\d+)/i);
-                if (specM) { const k=REQ_STAT_MAP[specM[1].toUpperCase()]; return `${STAT_FULL[specM[1].toUpperCase()]||specM[1]} ${specM[2]} (have ${effectiveSpecial(k)})`; }
+                if (specM) { const k=REQ_STAT_MAP[specM[1].toUpperCase()]; return `${STAT_FULL[specM[1].toUpperCase()]||specM[1]} ${specM[2]} (have ${effectiveSpecialAtLevel(k, reqLevel)})`; }
                 for (const { pattern, skill } of SKILL_REQ_MAP) {
                     const m = part.match(pattern);
                     if (m) return `${skill} ${m[1]} (have ${skillTotal(skill)})`;
@@ -3992,19 +4495,28 @@ function checkPerkRequirements(row, perk) {
 }
 
 function reCheckAllPerkRows() {
-    document.querySelectorAll('#prog-list .prog-row, #extra-perk-list .prog-row').forEach(row => {
-        const name = (row.querySelector('.prog-name-input')?.value || '').trim();
-        if (!name) return;
-        const perk = PERKS_DATA.find(p => p.name.toUpperCase() === name.toUpperCase())
-            || PERKS_DATA.find(p => name.toUpperCase().startsWith(p.name.toUpperCase()));
-        if (perk) checkPerkRequirements(row, perk);
-    });
+    // One bonus rebuild per pass: rows do not change while this runs.
+    const cacheWasActive = _bonusCacheActive;
+    if (!cacheWasActive) beginBonusCache();
+    try {
+        document.querySelectorAll('#prog-list .prog-row, #extra-perk-list .prog-row').forEach(row => {
+            const name = (row.querySelector('.prog-name-input')?.value || '').trim();
+            if (!name) return;
+            const perk = PERKS_DATA.find(p => p.name.toUpperCase() === name.toUpperCase())
+                || PERKS_DATA.find(p => name.toUpperCase().startsWith(p.name.toUpperCase()));
+            if (perk) checkPerkRequirements(row, perk);
+        });
+    } finally {
+        if (!cacheWasActive) endBonusCache();
+    }
 }
 
 function selectPerkInRow(row, perkName) {
     if (_acCloseTimer) { clearTimeout(_acCloseTimer); _acCloseTimer = null; }
     const perk = PERKS_DATA.find(p => p.name === perkName);
     if (!perk) return;
+    const blockedReason = hardercoreBlockedReason(perk);
+    if (blockedReason) { showToast(`${perk.name.toUpperCase()} — ${blockedReason}`, 'warning'); return; }
 
     const nameInput = row.querySelector('.prog-name-input');
     const dropdown = row.querySelector('.prog-ac-dropdown');
@@ -4063,8 +4575,10 @@ function selectPerkInRow(row, perkName) {
     clearBtn.style.display = 'inline';
     row.classList.add('has-perk');
 
-    // Check requirements against current level + SPECIAL
-    checkPerkRequirements(row, perk);
+    // Check requirements against current level + SPECIAL. During hydrate the
+    // rows are still filling and the bonus cache is off, so the single
+    // end-of-hydrate reCheckAllPerkRows() pass handles this instead.
+    if (!_hydrating) checkPerkRequirements(row, perk);
 
     // If Intense Training / Tag! / Action Star — only trigger interactive modal when NOT hydrating
     if (!_hydrating) {
@@ -4170,12 +4684,14 @@ function renderProgression() {
     // Level-up trait slots (every 4 levels from 5) live in the visible
     // TRAITS & IMPLANTS tab, not the hidden ghost perk store.
     for(let i=2; i<=50; i++) {
-        const isP = i % 2 === 0;
+        // Normal mode keeps its existing even-level rows even while humbled;
+        // hardercore lays out only the levels that actually grant a perk.
+        const isP = hardercore ? isPerkLevelForCharLevel(i) : (i % 2 === 0);
         const isT = (i>=5 && (i-5)%4===0);
         if(isP) div.insertAdjacentHTML('beforeend', makeProgRow(`LVL ${i} PERK`, false, false));
         if(isT) {
             const slotId = `trait-slot-lvl-${i}`;
-            // Only render rows for traits that have actually been taken — no
+            // Only render rows for traits that have actually been taken - no
             // pre-populated empty slots (rows appear when a trait is taken via level-up)
             if (savedTraits[slotId]) {
                 (traitDiv || div).insertAdjacentHTML('beforeend', makeTraitRow(slotId, `LVL ${i} TRAIT`, savedTraits[slotId]));
@@ -4232,6 +4748,7 @@ function toggleTag(itemEl) {
 let _autosaveDebounce = null;
 let _undoPushTimer = null;
 function triggerAutosave() {
+    if (MOBILE_PREVIEW) return;
     // Debounce undo snapshots: typing bursts collapse to one push instead of
     // serializing the whole build on every keystroke.
     clearTimeout(_undoPushTimer);
@@ -4257,7 +4774,7 @@ function collectData() {
     regionalStorage[origin].quests = questChecks;
     regionalStorage[origin].colls = collChecks;
     return {
-        name: document.getElementById('char-name').value, special, mode, origin,
+        name: document.getElementById('char-name').value, special, mode, hardercore: !!hardercore, origin,
         regionalStorage,
         notes: document.getElementById('user-notes').value,
         tags: Array.from(document.querySelectorAll('#tag-area input')).map(i => i.checked),
@@ -4273,7 +4790,8 @@ function collectData() {
         extraPerks: Array.from(document.querySelectorAll('#extra-perk-list .prog-row')).map(r => [
             r.querySelector('.prog-name-input')?.value || '',
             r.querySelector('.prog-notes-input')?.value || '',
-            r.getAttribute('data-grant-trait') || ''
+            r.getAttribute('data-grant-trait') || '',
+            r.getAttribute('data-grant-level') || ''
         ]),
         weapons: Array.from(document.querySelectorAll('#weapon-list .gear-card')).map(c => { const ins = c.querySelectorAll('.gear-field-input'); const sel = c.querySelector('.gear-skill-type-select'); return [ins[0]?.value||'', ins[1]?.value||'', ins[2]?.value||'', ins[3]?.value||'', sel?.value||'', ins[4]?.value||'']; }),
         armor: Array.from(document.querySelectorAll('#armor-list .gear-card')).map(c => { const ins = c.querySelectorAll('.gear-field-input'); const sel = c.querySelector('.gear-field-select'); return [ins[0]?.value||'', ins[1]?.value||'', sel?.value||'LIGHT', ins[2]?.value||'', ins[3]?.value||'', ins[4]?.value||'']; }),
@@ -4320,6 +4838,7 @@ function importBuildFromFile(file) {
                 showToast('Import failed: Invalid file format', 'error');
                 return;
             }
+            clearArchetypeTheme();
             hydrate(safe);
             showToast('Build loaded successfully!', 'success');
         } catch(err) {
@@ -4437,7 +4956,7 @@ function hydrate(d) {
     if(d.regionalStorage) regionalStorage = d.regionalStorage;
     implantsTaken = d.implantsTaken || {};
     rewardPerksList = Array.isArray(d.rewardPerksList) ? d.rewardPerksList : [];
-    internalizedTraitsList = Array.isArray(d.internalizedTraitsList) ? d.internalizedTraitsList : [];
+    internalizedTraitsList = Array.isArray(d.internalizedTraitsList) ? d.internalizedTraitsList.map(it => ({ name: sanitizeStr(it?.name||''), notes: sanitizeStr(it?.notes||''), level: Math.max(5, Math.min(50, Math.floor(Number(it?.level) || 5))) })) : [];
     gearEffectsList = Array.isArray(d.gearEffectsList) ? d.gearEffectsList : [];
     _fourthTagSkill = d.fourthTagSkill || null;
     // If we have a 4th tag skill, ensure its checkbox is checked in the tag area
@@ -4452,6 +4971,16 @@ function hydrate(d) {
         }
     }
     startingTraits = Array.isArray(d.startingTraits) ? d.startingTraits : [];
+    if (hardercore) {
+        let _nonWw = 0;
+        startingTraits = startingTraits.filter(t => {
+            const n = ((t && t.name) || '').trim().toLowerCase();
+            if (n === 'wild wasteland') return true;
+            if (_nonWw >= 5) return false;
+            _nonWw++;
+            return true;
+        });
+    }
     skillHistory = Array.isArray(d.skillHistory) ? d.skillHistory : [];
     companions = Array.isArray(d.companions)
         ? d.companions.map(c => ({
@@ -4465,9 +4994,11 @@ function hydrate(d) {
     perkWishlist = Array.isArray(d.perkWishlist) ? d.perkWishlist : [];
     currentBuildName = d.currentBuildName || 'Current Build';
     levelUpBonuses = Array.isArray(d.levelUpBonuses) ? d.levelUpBonuses : [];
+    hardercore = !!d.hardercore;
     setMode(d.mode, true);
     setOrigin(d.origin, true);
     _forceEnable = !!d.forceEnable;
+    updateHardercoreUI();
     const tI = document.querySelectorAll('#tag-area input');
     d.tags.forEach((c, i) => {
         if(tI[i]) {
@@ -4513,8 +5044,15 @@ function hydrate(d) {
             tryHydratePerkRow(ep, v[0] || '');
             const ni = ep.querySelector('.prog-notes-input'); if(ni) ni.value = v[1] || '';
             if (v[2]) ep.setAttribute('data-grant-trait', v[2]);
+            if (v[3]) ep.setAttribute('data-grant-level', String(Math.max(1, Math.min(50, parseInt(v[3], 10) || 0))) || '');
+            if (!v[3] && v[2]) {
+                // Back-compat: derive granted-perk level from internalized trait level when possible
+                const it = internalizedTraitsList.find(x => (x.name||'').trim().toLowerCase() === String(v[2]).trim().toLowerCase());
+                if (it) ep.setAttribute('data-grant-level', String(Math.max(5, Math.min(50, Number(it.level) || 5))));
+            }
         }
     });
+    syncInternalizedTraitGrantLevels();
     const uC = document.querySelectorAll('.u-wpn-check');
     if(d.uniWpns) d.uniWpns.forEach((c, i) => { if(uC[i]) { uC[i].checked = c; updateUniqueMarker(uC[i]); } });
     const uA = document.querySelectorAll('.u-armor-check');
@@ -4553,10 +5091,15 @@ let _selectedArchetypeId = null;
 function renderArchetypeGrid() {
     const grid = document.getElementById('archetype-grid');
     if (!grid || typeof ARCHETYPES_DATA === 'undefined') return;
+    // Build the grid once. Selecting a card only toggles classes, so opening
+    // and browsing the roster no longer rewrites every card on each click.
+    if (grid.dataset.rendered === '1' && grid.children.length === ARCHETYPES_DATA.length) {
+        updateArchetypeSelection();
+        return;
+    }
+    grid.dataset.rendered = '1';
     grid.innerHTML = ARCHETYPES_DATA.map(a => {
-        const isSel = _selectedArchetypeId === a.id;
-        return `<div class="archetype-card${isSel ? ' archetype-selected' : ''}" onclick="selectArchetype('${a.id}')"
-            style="border-color:${isSel ? a.color : 'rgba(255,255,255,0.1)'};">
+        return `<div class="archetype-card" data-arch-id="${a.id}" data-arch-color="${a.color}" onclick="selectArchetype('${a.id}')">
             <div class="archetype-card-icon" style="background:${a.color}22;border-color:${a.color}55;color:${a.color};">${a.icon}</div>
             <div class="archetype-card-body">
                 <div class="archetype-name">${a.name}</div>
@@ -4567,11 +5110,22 @@ function renderArchetypeGrid() {
             </div>
         </div>`;
     }).join('');
+    updateArchetypeSelection();
+}
+
+function updateArchetypeSelection() {
+    const grid = document.getElementById('archetype-grid');
+    if (!grid) return;
+    grid.querySelectorAll('.archetype-card').forEach(card => {
+        const isSel = card.dataset.archId === _selectedArchetypeId;
+        card.classList.toggle('archetype-selected', isSel);
+        card.style.borderColor = isSel ? (card.dataset.archColor || '') : 'rgba(255,255,255,0.1)';
+    });
 }
 
 function selectArchetype(id) {
     _selectedArchetypeId = id;
-    renderArchetypeGrid();
+    updateArchetypeSelection();
     const a = ARCHETYPES_DATA.find(x => x.id === id);
     if (!a) return;
 
@@ -4603,13 +5157,8 @@ function selectArchetype(id) {
 
     const traitNames = (bd.startingTraits || []).map(t => t.name).join(', ') || 'None';
 
-    // Description: archetype meta description first; otherwise only the PLAY
-    // STYLE half of the notes (never the raw headers), trimmed to fit the card.
-    const noteStyle = (bd.notes || '')
-        .replace(/^\s*PLAY STYLE\s*/i, '')
-        .split(/\n\s*RP\s*\n/)[0]
-        .trim();
-    const descText = a.description || (noteStyle ? noteStyle.substring(0, 280) : '');
+    // Description: the Vault-Tec dossier on the archetype meta entry.
+    const descText = a.description || '';
 
     detail.style.display = 'block';
     detail.innerHTML = `
@@ -4644,13 +5193,17 @@ function selectArchetype(id) {
                 style="background:${a.color}22;border-color:${a.color};color:${a.color};font-size:0.72rem;padding:8px 20px;flex:1;letter-spacing:1px;">
                 ◈ LOAD THIS ARCHETYPE
             </button>
+            <button class="action-btn cmp-open-btn" onclick="openCompareModal({ returnTo: 'archetypes', right: 'arch:${a.id}' })"
+                style="border-color:#ffd860;color:#ffd860;">
+                ⚖ COMPARE
+            </button>
             <button class="modal-cancel-btn" onclick="closeArchetypesModal()" style="font-size:0.68rem;padding:8px 16px;">CANCEL</button>
         </div>
         <div style="font-size:0.58rem;opacity:0.35;margin-top:10px;text-align:center;letter-spacing:1px;">
             ★ LOADING WILL OVERWRITE YOUR CURRENT BUILD — EXPORT FIRST IF YOU WANT TO KEEP IT
         </div>
     </div>`;
-    detail.scrollIntoView({ behavior:'smooth', block:'nearest' });
+    detail.scrollIntoView({ block:'nearest' });
 }
 
 async function loadArchetype(id) {
@@ -4671,6 +5224,7 @@ async function loadArchetype(id) {
         closeArchetypesModal();
         _selectedArchetypeId = null;
         hydrate(safe);
+        applyArchetypeTheme(id, true);
         nsAudio.diceRoll();
         showPerkToastMsg('ARCHETYPE LOADED: ' + a.name.toUpperCase());
         triggerAutosave();
@@ -4738,6 +5292,7 @@ async function loadArchetype(id) {
     closeArchetypesModal();
     _selectedArchetypeId = null;
     hydrate(safe);
+    applyArchetypeTheme(id, true);
     nsAudio.diceRoll();
     showPerkToastMsg('ARCHETYPE LOADED: ' + a.name.toUpperCase());
     triggerAutosave();
@@ -4751,6 +5306,7 @@ async function loadArchetype(id) {
 }
 
 async function purgeMemory() {
+    if (MOBILE_PREVIEW) return;
     const confirmed = await showConfirmDialog({
         title: '⚛ TOTAL ATOMIC ANNIHILATION',
         message: 'This will reset your current build to defaults. Your saved builds in Build Manager will be preserved. Continue?',
@@ -4884,6 +5440,7 @@ function loadBuild(index) {
     const build = savedBuilds[index];
     const safe = sanitizeImport(build.data);
     if (safe) {
+        clearArchetypeTheme();
         hydrate(safe);
         currentBuildName = build.name;
         showPerkToastMsg(`BUILD LOADED: ${build.name}`);
@@ -5007,7 +5564,310 @@ function renderBuildsManager() {
     }).join('');
 }
 
-// Open build comparison modal
+/* ═══════════════════════════════════════════════════════════════════════
+   BUILD SHEET & SIDE-BY-SIDE COMPARISON
+   ═══════════════════════════════════════════════════════════════════════ */
+const SHEET_SPECIAL = ['STR', 'PER', 'END', 'CHA', 'INT', 'AGI', 'LCK'];
+
+/* Pure mirror of the perk level cadence for a saved build (no live state). */
+function _sheetPerkLevels(d) {
+    const maxLvl = Math.max(1, Math.min(50, Number(d.charLevel) || 1));
+    const hc = !!d.hardercore;
+    const hLvl = Number(d.humbledLevel) || 0;
+    const humbled = !!d.hasBeenHumbled && hLvl > 0;
+    const levels = [];
+    for (let lvl = 2; lvl <= maxLvl; lvl++) {
+        const isPerk = humbled && lvl < hLvl
+            ? (!hc && lvl % 4 === 0)
+            : (lvl % (hc ? 3 : 2) === 0);
+        if (isPerk) levels.push(lvl);
+    }
+    return levels;
+}
+
+function _sheetRows(rows, label) {
+    return rows.length ? rows : [{ key: label + ':none', text: 'NONE' }];
+}
+
+function buildSheetSections(d, live = false) {
+    const data = d || {};
+    const sp = data.special || {};
+    const tags = skills.filter((_, i) => data.tags && data.tags[i]);
+    const tagSet = new Set(tags);
+    const sections = [];
+
+    sections.push({
+        title: 'HEADER',
+        rows: [
+            { key: 'name', text: `NAME: ${data.name || 'UNNAMED'}` },
+            { key: 'origin', text: `ORIGIN: ${(data.origin || 'CW') === 'CW' ? 'CAPITOL WASTELAND (CW)' : 'MOJAVE WASTELAND (MW)'}` },
+            { key: 'hardercore', text: `HARDERCORE: ${data.hardercore ? 'ON' : 'OFF'}` },
+            { key: 'level', text: `LEVEL: ${data.charLevel || 1}` },
+            { key: 'karma', text: `KARMA: ${(data.buildKarma || 'neutral').toUpperCase()}` }
+        ]
+    });
+
+    sections.push({
+        title: 'S.P.E.C.I.A.L.',
+        rows: SHEET_SPECIAL.map(k => {
+            const base = sp[k] ?? 1;
+            const mod = live ? modifiedSpecial(k) : base;
+            return { key: 'special:' + k, text: `${k} ${base}${mod !== base ? ` (MOD ${mod})` : ''}` };
+        })
+    });
+
+    sections.push({ title: 'TAGS', rows: [{ key: 'tags', text: tags.length ? tags.join(', ') : 'NONE' }] });
+
+    const ptRows = [];
+    skills.forEach(s => {
+        const pts = (data.skillPoints && Number(data.skillPoints[s])) || 0;
+        if (pts > 0) {
+            const finalVal = live ? skillTotal(s) : null;
+            ptRows.push({
+                key: 'skill:' + s,
+                text: `${s} ${pts} PTS${finalVal !== null ? ` / ${finalVal} FINAL` : ''}${tagSet.has(s) ? ' ★' : ''}`
+            });
+        }
+    });
+    sections.push({ title: 'SKILL POINTS', rows: _sheetRows(ptRows, 'skill') });
+
+    const startRows = (data.startingTraits || []).map(t => {
+        const name = typeof t === 'string' ? t : ((t && t.name) || '');
+        return name ? { key: 'starttrait:' + name, text: name } : null;
+    }).filter(Boolean);
+    sections.push({ title: 'STARTING TRAITS', rows: _sheetRows(startRows, 'starttrait') });
+
+    const lvlTraitRows = (data.traits || []).map((name, i) => {
+        const lvl = LEVEL_UP_TRAIT_LEVELS[i];
+        return (name && lvl) ? { key: `lvltrait:${lvl}:${name}`, text: `LVL ${lvl}: ${name}` } : null;
+    }).filter(Boolean);
+    sections.push({ title: 'LEVEL-UP TRAITS', rows: _sheetRows(lvlTraitRows, 'lvltrait') });
+
+    const intRows = (data.internalizedTraitsList || []).map(t => {
+        const name = (t && t.name) || '';
+        return name ? { key: 'inttrait:' + name, text: `${name}${t.level ? ` (LVL ${t.level})` : ''}` } : null;
+    }).filter(Boolean);
+    sections.push({ title: 'INTERNALIZED TRAITS', rows: _sheetRows(intRows, 'inttrait') });
+
+    const perkLevels = _sheetPerkLevels(data);
+    const perkRows = (data.perks || []).map((p, i) => {
+        const name = Array.isArray(p) ? (p[0] || '') : ((p && p.name) || '');
+        const notes = Array.isArray(p) ? (p[1] || '') : ((p && p.notes) || '');
+        if (!name) return null;
+        const lvl = perkLevels[i];
+        return { key: 'perk:' + (lvl || ('#' + (i + 1))), text: `${lvl ? 'LVL ' + lvl + ': ' : ''}${name}${notes ? ' — ' + notes : ''}` };
+    }).filter(Boolean);
+    sections.push({ title: 'LEVEL-UP PERKS', rows: _sheetRows(perkRows, 'perk') });
+
+    const extraRows = (data.extraPerks || []).map(p => {
+        const name = p[0] || '';
+        if (!name) return null;
+        const grant = p[2] ? ` [${p[2]}${p[3] ? ' LVL ' + p[3] : ''}]` : '';
+        return { key: 'extra:' + name + grant, text: `${name}${grant}${p[1] ? ' — ' + p[1] : ''}` };
+    }).filter(Boolean);
+    sections.push({ title: 'EXTRA PERKS', rows: _sheetRows(extraRows, 'extra') });
+
+    const rewardRows = (data.rewardPerksList || []).map(p => {
+        const name = typeof p === 'string' ? p : ((p && p.name) || '');
+        return name ? { key: 'reward:' + name, text: name } : null;
+    }).filter(Boolean);
+    sections.push({ title: 'REWARD PERKS', rows: _sheetRows(rewardRows, 'reward') });
+
+    const weaponRows = (data.weapons || []).map(w => {
+        const name = w[0] || '';
+        return name ? { key: 'weapon:' + name + ':' + (w[4] || ''), text: `${name}${w[4] ? ' (' + w[4] + ')' : ''}${w[2] ? ' · ' + w[2] : ''}` } : null;
+    }).filter(Boolean);
+    sections.push({ title: 'WEAPONS', rows: _sheetRows(weaponRows, 'weapon') });
+
+    const armorRows = (data.armor || []).map(a => {
+        const name = a[0] || '';
+        return name ? { key: 'armor:' + name + ':' + (a[2] || ''), text: `${name}${a[2] ? ' (' + a[2] + ')' : ''}` } : null;
+    }).filter(Boolean);
+    sections.push({ title: 'ARMOR', rows: _sheetRows(armorRows, 'armor') });
+
+    const gearRows = (data.gearEffectsList || []).map(g => {
+        const name = (g && g.name) || '';
+        return name ? { key: 'gear:' + name + ':' + (g.effect || ''), text: `${name}${g.effect ? ' — ' + g.effect : ''}` } : null;
+    }).filter(Boolean);
+    sections.push({ title: 'GEAR EFFECTS', rows: _sheetRows(gearRows, 'gear') });
+
+    const implantRows = Object.entries(data.implantsTaken || {}).filter(([, v]) => !!v)
+        .map(([name, lvl]) => ({ key: 'implant:' + name, text: `${name}${typeof lvl === 'number' ? ` (LVL ${lvl})` : ''}` }));
+    sections.push({ title: 'IMPLANTS', rows: _sheetRows(implantRows, 'implant') });
+
+    const compRows = (data.companions || []).map(c => {
+        const name = c && c.name;
+        return name ? { key: 'comp:' + name, text: `${name}${c.butchBonus ? ` (${c.butchBonus})` : ''}` } : null;
+    }).filter(Boolean);
+    sections.push({ title: 'COMPANIONS', rows: _sheetRows(compRows, 'comp') });
+
+    const condRows = Object.entries(data.conditionalToggles || {}).filter(([, v]) => !!v)
+        .map(([name]) => ({ key: 'cond:' + name, text: name }));
+    if (condRows.length) sections.push({ title: 'CONDITIONAL TOGGLES', rows: condRows });
+
+    return sections;
+}
+
+function buildShareText() {
+    const lines = ['=========================================', 'NUCLEAR SUNSET // BUILD SHEET', '========================================='];
+    buildSheetSections(collectData(), true).forEach(sec => {
+        lines.push('', `-- ${sec.title} --`);
+        sec.rows.forEach(r => lines.push(r.text));
+    });
+    const notes = (document.getElementById('user-notes')?.value || '').trim();
+    if (notes) lines.push('', '-- NOTES --', notes);
+    lines.push('', '=========================================');
+    return lines.join('\n');
+}
+
+function openShareSheet() {
+    const modal = document.getElementById('share-sheet-modal');
+    const ta = document.getElementById('share-sheet-text');
+    if (!modal || !ta) return;
+    ta.value = buildShareText();
+    modal.style.display = 'flex';
+}
+
+function closeShareSheet() {
+    const modal = document.getElementById('share-sheet-modal');
+    if (modal) modal.style.display = 'none';
+}
+
+function copyShareSheet() {
+    const ta = document.getElementById('share-sheet-text');
+    if (!ta) return;
+    const fallback = () => {
+        ta.focus();
+        ta.select();
+        try { document.execCommand('copy'); showToast('Build sheet copied!', 'success'); }
+        catch(e) { showToast('Copy failed — select the text manually', 'error'); }
+    };
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(ta.value).then(() => showToast('Build sheet copied!', 'success'), fallback);
+    } else fallback();
+}
+
+function printShareSheet() {
+    const text = (document.getElementById('share-sheet-text')?.value) || buildShareText();
+    const win = window.open('', '_blank');
+    if (!win) { showToast('Pop-up blocked — use COPY TEXT instead', 'error'); return; }
+    win.document.write('<!DOCTYPE html><html><head><meta charset="UTF-8"><title>Nuclear Sunset — Build Sheet</title><style>body{background:#0a0f0a;color:#c8ffd4;font:13px/1.5 Consolas,monospace;padding:24px;white-space:pre-wrap;}@media print{body{background:#fff;color:#000;}}</style></head><body>' + escHtml(text) + '</body></html>');
+    win.document.close();
+    win.focus();
+    setTimeout(() => win.print(), 200);
+}
+
+function _compareOptionsHtml(selected) {
+    const opts = [`<option value="current"${selected === 'current' ? ' selected' : ''}>CURRENT BUILD (${escHtml(document.getElementById('char-name')?.value || 'UNNAMED')})</option>`];
+    if (savedBuilds.length) {
+        opts.push('<optgroup label="SAVED BUILDS">');
+        savedBuilds.forEach((b, i) => {
+            const v = 'save:' + i;
+            opts.push(`<option value="${v}"${selected === v ? ' selected' : ''}>${escHtml(b.name)} (LVL ${b.data?.charLevel || 1})</option>`);
+        });
+        opts.push('</optgroup>');
+    }
+    if (typeof ARCHETYPES_DATA !== 'undefined' && ARCHETYPES_DATA.length) {
+        opts.push('<optgroup label="ARCHETYPES">');
+        ARCHETYPES_DATA.forEach(a => {
+            const v = 'arch:' + a.id;
+            const hc = a.build?.hardercore ? ' ☢HC' : '';
+            opts.push(`<option value="${v}"${selected === v ? ' selected' : ''}>${escHtml(a.name)} (LVL ${a.build?.charLevel || 1}${hc})</option>`);
+        });
+        opts.push('</optgroup>');
+    }
+    return opts.join('');
+}
+
+let _compareReturn = 'build-manager';
+function openCompareModal(options = {}) {
+    const modal = document.getElementById('compare-modal');
+    const left = document.getElementById('compare-left');
+    const right = document.getElementById('compare-right');
+    if (!modal || !left || !right) return;
+    loadSavedBuildsList();
+    _compareReturn = options.returnTo || 'build-manager';
+    const defaultLeft = options.left || 'current';
+    const defaultRight = options.right || (savedBuilds.length ? 'save:0'
+        : (typeof ARCHETYPES_DATA !== 'undefined' && ARCHETYPES_DATA.length ? 'arch:' + ARCHETYPES_DATA[0].id : 'current'));
+    left.innerHTML = _compareOptionsHtml(defaultLeft);
+    right.innerHTML = _compareOptionsHtml(defaultRight);
+    renderCompare();
+    if (_compareReturn === 'archetypes') closeArchetypesModal();
+    else closeBuildManager();
+    modal.style.display = 'flex';
+}
+
+function closeCompareModal() {
+    const modal = document.getElementById('compare-modal');
+    if (!modal || modal.style.display === 'none') return;
+    modal.style.display = 'none';
+    if (_compareReturn === 'archetypes') {
+        openArchetypesModal();
+        if (_selectedArchetypeId) selectArchetype(_selectedArchetypeId);
+    } else if (savedBuilds.length) {
+        openBuildManager();
+    }
+}
+
+function _compareArch(id) {
+    return typeof ARCHETYPES_DATA !== 'undefined'
+        ? ARCHETYPES_DATA.find(x => x.id === id) || null
+        : null;
+}
+
+function _compareData(val) {
+    if (val === 'current') return collectData();
+    if (val && val.startsWith('save:')) return savedBuilds[Number(val.slice(5))]?.data || collectData();
+    if (val && val.startsWith('arch:')) return _compareArch(val.slice(5))?.build || collectData();
+    return collectData();
+}
+
+function _compareLabel(val) {
+    if (val === 'current') return 'CURRENT BUILD';
+    if (val && val.startsWith('save:')) return savedBuilds[Number(val.slice(5))]?.name || 'SAVED BUILD';
+    if (val && val.startsWith('arch:')) {
+        const a = _compareArch(val.slice(5));
+        return a ? 'ARCHETYPE: ' + a.name : 'ARCHETYPE';
+    }
+    return 'BUILD';
+}
+
+function renderCompare() {
+    const body = document.getElementById('compare-body');
+    const summary = document.getElementById('compare-summary');
+    const leftSel = document.getElementById('compare-left');
+    const rightSel = document.getElementById('compare-right');
+    if (!body || !leftSel || !rightSel) return;
+    const lVal = leftSel.value, rVal = rightSel.value;
+    const a = buildSheetSections(_compareData(lVal), false);
+    const b = buildSheetSections(_compareData(rVal), false);
+    const diffsOnly = !!document.getElementById('compare-diffs-only')?.checked;
+    let diffCount = 0;
+    let html = `<div class="cmp-col-heads"><div>${escHtml(_compareLabel(lVal))}</div><div>${escHtml(_compareLabel(rVal))}</div></div>`;
+    a.forEach(secA => {
+        const secB = b.find(s => s.title === secA.title) || { title: secA.title, rows: [] };
+        const mapA = new Map(secA.rows.map(r => [r.key, r.text]));
+        const mapB = new Map(secB.rows.map(r => [r.key, r.text]));
+        const keys = [...new Set([...mapA.keys(), ...mapB.keys()])];
+        let rowsHtml = '';
+        keys.forEach(key => {
+            const va = mapA.get(key) || '';
+            const vb = mapB.get(key) || '';
+            const isDiff = va !== vb;
+            if (isDiff) diffCount++;
+            if (diffsOnly && !isDiff) return;
+            rowsHtml += `<div class="cmp-row${isDiff ? ' cmp-diff' : ''}">
+                <div class="cmp-cell${isDiff && !va ? ' cmp-empty' : ''}">${va ? escHtml(va) : '—'}</div>
+                <div class="cmp-cell${isDiff && !vb ? ' cmp-empty' : ''}">${vb ? escHtml(vb) : '—'}</div>
+            </div>`;
+        });
+        if (rowsHtml) html += `<div class="cmp-section">${escHtml(secA.title)}</div>${rowsHtml}`;
+    });
+    body.innerHTML = html;
+    if (summary) summary.textContent = `${diffCount} DIFFERENCE${diffCount === 1 ? '' : 'S'} FOUND`;
+}
+
 /* ===== PERK WISHLIST SYSTEM ===== */
 
 function togglePerkWishlist(perkName) {
@@ -5060,7 +5920,7 @@ function renderWishlist() {
                 <div class="wishlist-perk-req">${p.req}</div>
                 <div class="wishlist-status">${statusText}</div>
             </div>
-            <button class="wishlist-remove-btn" onclick="togglePerkWishlist('${p.name}')" title="Remove from wishlist">✕</button>
+            <button class="wishlist-remove-btn" onclick="togglePerkWishlist('${p.name}')" title="Remove from wishlist" aria-label="Remove">✕</button>
         </div>`;
     }).join('');
 }
@@ -5185,6 +6045,9 @@ async function randomizeBuild() {
     nsAudio.diceRoll();
     await rollDiceAnimation();
 
+    // A reroll is a new character, so the archetype skin must not follow it.
+    clearArchetypeTheme();
+
     // ── Clear slate: reset progress so the reroll reads as fresh char creation.
     // This lifts the first-level-up lock (SPECIAL/tags/starting traits unlocked).
     charLevel = 1;
@@ -5236,13 +6099,17 @@ async function randomizeBuild() {
     });
     const eligibleTraits = TRAITS_DATA.filter(traitEligible);
     const shuffledTraits = [...eligibleTraits].sort(() => Math.random() - 0.5);
-    // Pick up to 5 eligible traits, excluding conflicting NOT pairs
+    // Pick up to 5 eligible traits (Hardercore: 5 + free Wild Wasteland), excluding conflicting NOT pairs
     const chosenTraits = [];
+    let nonWwCount = 0;
     for (const t of shuffledTraits) {
-        if (chosenTraits.length >= 5) break;
+        const isWW = t.name.trim().toLowerCase() === 'wild wasteland';
+        if (!hardercore && chosenTraits.length >= 5) break;
+        if (!isWW && nonWwCount >= 5) continue;
         if (traitEligible(t)) {
             chosenTraits.push(t);
             chosenNamesSoFar.push(t.name.toUpperCase());
+            if (!isWW) nonWwCount++;
         }
     }
     startingTraits = chosenTraits.map(t => ({ name: t.name }));
@@ -5451,6 +6318,7 @@ function renderPerkPickerGrid() {
         grid.innerHTML = _perkPickerList.map((p, i) => {
             const isElig = i < eligible.length;
             const isForced = forceOn && !meets(p);
+            const blocked = hardercoreBlockedReason(p);
             const taken = takenCount(p);
             const lvlNum = perkLevel(p);
             const lvlBadge = lvlNum > 0 ? `<span class="pperk-lvl-badge">LVL ${lvlNum}</span>` : '';
@@ -5459,17 +6327,20 @@ function renderPerkPickerGrid() {
                 : `<span class="pperk-rank-badge">1 RANK</span>`;
             const isWishlisted = isPerkWishlisted(p.name);
             const wishlistBtn = `<button class="pperk-wishlist-btn ${isWishlisted ? 'wishlisted' : ''}" onclick="event.stopPropagation(); togglePerkWishlist('${p.name}')" title="${isWishlisted ? 'Remove from wishlist' : 'Add to wishlist'}">★</button>`;
-            return `<div class="pperk-card pperk-trait-card ${isElig ? '' : 'pperk-ineligible'}" onclick="takePerkFromModal(${i})" title="${isForced ? 'FORCE TAKE (REQ BYPASSED)' : isElig ? 'TAKE THIS PERK' : 'REQUIREMENTS NOT MET'}">
+            const cardTag = blocked
+                ? `<span class="pperk-inelig-tag">${blocked}</span>`
+                : isForced ? '<span class="pperk-inelig-tag pperk-forced-tag">⚡ FORCED</span>' : (!isElig ? '<span class="pperk-inelig-tag">REQ NOT MET</span>' : '');
+            return `<div class="pperk-card pperk-trait-card ${isElig ? '' : 'pperk-ineligible'}" onclick="takePerkFromModal(${i})" title="${blocked ? blocked : isForced ? 'FORCE TAKE (REQ BYPASSED)' : isElig ? 'TAKE THIS PERK' : 'REQUIREMENTS NOT MET'}">
                 ${wishlistBtn}
                 <div class="pperk-card-top">
                     <span class="pperk-name">${p.name}</span>
                     ${lvlBadge}
                     ${rankBadge}
-                    ${isForced ? '<span class="pperk-inelig-tag pperk-forced-tag">⚡ FORCED</span>' : (!isElig ? '<span class="pperk-inelig-tag">REQ NOT MET</span>' : '')}
+                    ${cardTag}
                 </div>
                 <div class="pperk-req">${p.req}</div>
                 <div class="pperk-desc">${p.desc}</div>
-                <button class="pperk-take-btn">${isForced ? '⚡ FORCE TAKE' : isElig ? '✓ TAKE THIS PERK' : '⚠ REQ NOT MET'}</button>
+                <button class="pperk-take-btn">${blocked ? '⚠ ' + blocked : isForced ? '⚡ FORCE TAKE' : isElig ? '✓ TAKE THIS PERK' : '⚠ REQ NOT MET'}</button>
             </div>`;
         }).join('') || '<div style="grid-column:1/-1;text-align:center;opacity:0.4;padding:24px;">NO PERKS FOUND</div>';
     } else {
@@ -5516,9 +6387,18 @@ function renderPerkPickerGrid() {
             if (countEl) countEl.textContent = `${_perkPickerList.length} ELIGIBLE`;
         }
 
+        // Hardercore-disabled perks stay visible with a warning, but never selectable.
+        const disabledPerks = hardercore
+            ? available.filter(p => hardercoreBlockedReason(p) && !list.includes(p)
+                && (!search || p.name.toLowerCase().includes(search) || p.desc.toLowerCase().includes(search)))
+            : [];
+        if (disabledPerks.length) list = [...list, ...disabledPerks];
+        _perkPickerList = list;
+
         grid.innerHTML = _perkPickerList.map((p, i) => {
+            const blocked = hardercoreBlockedReason(p);
             const natElig = meets(p);
-            const isElig = forceOn ? true : natElig;
+            const isElig = blocked ? false : (forceOn ? true : natElig);
             const taken = takenCount(p);
             const lvlNum = perkLevel(p);
             const lvlBadge = lvlNum > 0 ? `<span class="pperk-lvl-badge">LVL ${lvlNum}</span>` : '';
@@ -5528,7 +6408,9 @@ function renderPerkPickerGrid() {
             
             // Show what's blocking if ineligible
             let blockInfo = '';
-            if (forceOn && !natElig) {
+            if (blocked) {
+                blockInfo = `<span class="pperk-inelig-tag">${blocked}</span>`;
+            } else if (forceOn && !natElig) {
                 blockInfo = `<span class="pperk-inelig-tag pperk-forced-tag">⚡ FORCED</span>`;
             } else if (!natElig && _perkPickerShowIneligible) {
                 const blockType = getBlockType(p);
@@ -5539,7 +6421,7 @@ function renderPerkPickerGrid() {
             const isWishlisted = isPerkWishlisted(p.name);
             const wishlistBtn = `<button class="pperk-wishlist-btn ${isWishlisted ? 'wishlisted' : ''}" onclick="event.stopPropagation(); togglePerkWishlist('${p.name}')" title="${isWishlisted ? 'Remove from wishlist' : 'Add to wishlist'}">★</button>`;
             
-            return `<div class="pperk-card ${isElig ? '' : 'pperk-ineligible'}" onclick="takePerkFromModal(${i})" title="${forceOn && !natElig ? 'FORCE TAKE (REQ BYPASSED)' : ''}">
+            return `<div class="pperk-card ${isElig ? '' : 'pperk-ineligible'}" onclick="takePerkFromModal(${i})" title="${blocked ? blocked : forceOn && !natElig ? 'FORCE TAKE (REQ BYPASSED)' : ''}">
                 ${wishlistBtn}
                 <div class="pperk-card-top">
                     <span class="pperk-name">${p.name}</span>
@@ -5549,7 +6431,7 @@ function renderPerkPickerGrid() {
                 </div>
                 <div class="pperk-req">${p.req}</div>
                 <div class="pperk-desc">${p.desc}</div>
-                <button class="pperk-take-btn">${forceOn && !natElig ? '⚡ FORCE TAKE' : isElig ? '✓ TAKE THIS PERK' : '⚠ REQ NOT MET'}</button>
+                <button class="pperk-take-btn">${blocked ? '⚠ ' + blocked : forceOn && !natElig ? '⚡ FORCE TAKE' : isElig ? '✓ TAKE THIS PERK' : '⚠ REQ NOT MET'}</button>
             </div>`;
         }).join('') || '<div style="grid-column:1/-1;text-align:center;opacity:0.4;padding:24px;">NO PERKS FOUND</div>';
     }
@@ -5620,6 +6502,8 @@ function setForceEnable(on) {
 function takePerkFromModal(idx) {
     const perk = _perkPickerList[idx];
     if (!perk) return;
+    const blockedReason = hardercoreBlockedReason(perk);
+    if (blockedReason) { showToast(`${perk.name.toUpperCase()} — ${blockedReason}`, 'warning'); return; }
     if (!_forceEnable && !meetsRequirements(perk)) return;
 
     const modal = document.getElementById('perk-picker-modal');
@@ -5635,7 +6519,13 @@ function takePerkFromModal(idx) {
         // LOG can interleave it directly under the granting trait
         if (last && modal) {
             const trait = modal.getAttribute('data-trait');
-            if (trait) last.setAttribute('data-grant-trait', trait);
+            if (trait) {
+                last.setAttribute('data-grant-trait', trait);
+                // If granted by an internalized trait, tie perk level to trait level (trait must be >= perk level)
+                const itMatch = internalizedTraitsList.find(it => (it.name||'').trim().toLowerCase() === trait.trim().toLowerCase());
+                const grantLevel = itMatch ? Math.max(5, Math.min(50, Number(itMatch.level) || 5)) : Math.max(1, charLevel || 1);
+                last.setAttribute('data-grant-level', String(grantLevel));
+            }
         }
         // Clean up modal state
         if (modal) { modal.style.display = 'none'; modal.removeAttribute('data-mode'); modal.removeAttribute('data-trait'); }
@@ -5823,6 +6713,7 @@ function closeTraitDetailModal() {
 ═══════════════════════════════════════════════ */
 /* [CUSTOM_THEMES — moved to data.js] */
 let _activeCustomTheme = '';
+let _activeArchetypeTheme = '';
 
 /* ── Karma & Humbled ── */
 let buildKarma = 'neutral';  // 'very-good'|'good'|'neutral'|'evil'|'very-evil'
@@ -5830,11 +6721,72 @@ let humbledLevel = 0;        // level at time of transit (0 = not yet humbled)
 let humbledReductions = {};  // {STR:1, PER:1, ...} — 4 stats chosen, each -1
 let hasBeenHumbled = false;
 
+/* ── Archetype themes ────────────────────────────────────────────────
+   Loading an archetype applies its own body.theme-arch-<id> skin. The
+   choice is remembered separately from the manual HUD theme so a manual
+   pick can take over without the archetype theme fighting it on reload. */
+function updateArchetypeThemeTile() {
+    const row = document.getElementById('hud-archetype-theme');
+    if (!row) return;
+    const a = ARCHETYPES_DATA.find(x => x.id === _activeArchetypeTheme);
+    if (!a) {
+        row.style.display = 'none';
+        return;
+    }
+    const icon = document.getElementById('hud-arch-icon');
+    const name = document.getElementById('hud-arch-name');
+    if (icon) icon.textContent = a.icon || '◈';
+    if (name) name.textContent = a.name.toUpperCase();
+    row.style.display = 'flex';
+}
+
+function applyArchetypeTheme(id, save) {
+    const a = ARCHETYPES_DATA.find(x => x.id === id);
+    if (!a) return;
+    _activeArchetypeTheme = id;
+    // An archetype load takes over from any manual faction theme.
+    _activeCustomTheme = '';
+    try { localStorage.removeItem('NS_CustomTheme'); } catch(e) {}
+    if (save !== false) {
+        try { localStorage.setItem('NS_ArchetypeTheme', id); } catch(e) {}
+    }
+    const originClass = (origin === 'MW') ? 'theme-mw' : 'theme-cw';
+    document.body.className = originClass;
+    document.body.classList.add('theme-arch-' + id);
+    syncHardercoreLockdownClass();
+    // Quote bar prints the build's own tagline.
+    const quoteBar = document.getElementById('faction-quote-bar');
+    if (quoteBar) {
+        quoteBar.innerHTML = `<span class="faction-quote-text">❝ ${a.tagline} ❞</span><span class="faction-quote-label">${a.name.toUpperCase()}</span>`;
+        quoteBar.style.display = 'flex';
+    }
+    document.querySelectorAll('.hud-theme-tile').forEach(tile => tile.classList.remove('active-tile'));
+    updateArchetypeThemeTile();
+    const hudBtn = document.getElementById('hud-theme-btn');
+    if (hudBtn) hudBtn.classList.add('theme-active');
+}
+
+function clearArchetypeTheme() {
+    const had = _activeArchetypeTheme;
+    _activeArchetypeTheme = '';
+    try { localStorage.removeItem('NS_ArchetypeTheme'); } catch(e) {}
+    if (had) setCustomTheme(_activeCustomTheme, true);
+    else {
+        updateArchetypeThemeTile();
+        const hudBtn = document.getElementById('hud-theme-btn');
+        if (hudBtn && !_activeCustomTheme) hudBtn.classList.remove('theme-active');
+    }
+}
+
 function setCustomTheme(name, skipSave) {
     _activeCustomTheme = name || '';
+    // A manual HUD THEME pick overrides and clears the archetype skin.
+    _activeArchetypeTheme = '';
+    try { localStorage.removeItem('NS_ArchetypeTheme'); } catch(e) {}
     const originClass = (origin === 'MW') ? 'theme-mw' : 'theme-cw';
     document.body.className = originClass;
     if (_activeCustomTheme) document.body.classList.add('theme-' + _activeCustomTheme);
+    syncHardercoreLockdownClass();
     if (!skipSave) {
         try { localStorage.setItem('NS_CustomTheme', _activeCustomTheme); } catch(e) {}
     }
@@ -5857,9 +6809,10 @@ function setCustomTheme(name, skipSave) {
     document.querySelectorAll('.hud-theme-tile').forEach(tile => {
         tile.classList.toggle('active-tile', (tile.dataset.theme || '') === _activeCustomTheme);
     });
+    updateArchetypeThemeTile();
     const hudBtn = document.getElementById('hud-theme-btn');
     if (hudBtn) {
-        if (_activeCustomTheme) {
+        if (_activeCustomTheme || _activeArchetypeTheme) {
             hudBtn.classList.add('theme-active');
         } else {
             hudBtn.classList.remove('theme-active');
@@ -5870,9 +6823,27 @@ function setCustomTheme(name, skipSave) {
 function applyStoredTheme() {
     let saved = ''; try { saved = localStorage.getItem('NS_CustomTheme') || ''; } catch(e) {}
     if (saved) {
+        // Manual choice wins over any stored archetype skin.
         setCustomTheme(saved, true);
-    } else {
-        _activeCustomTheme = '';
+        return;
+    }
+    _activeCustomTheme = '';
+    // Restore the archetype skin only while its build is still the loaded one.
+    let archId = ''; try { archId = localStorage.getItem('NS_ArchetypeTheme') || ''; } catch(e) {}
+    let restored = false;
+    if (archId) {
+        const a = ARCHETYPES_DATA.find(x => x.id === archId);
+        if (a && currentBuildName === a.name) {
+            applyArchetypeTheme(archId, false);
+            restored = true;
+        } else {
+            try { localStorage.removeItem('NS_ArchetypeTheme'); } catch(e) {}
+        }
+    }
+    if (!restored) {
+        updateArchetypeThemeTile();
+        const hudBtn = document.getElementById('hud-theme-btn');
+        if (hudBtn) hudBtn.classList.remove('theme-active');
     }
     // Sync HUD panel tiles
     document.querySelectorAll('.hud-theme-tile').forEach(tile => {
@@ -5929,8 +6900,22 @@ function renderKarmaSelector() {
 ═══════════════════════════════════════════════ */
 let _humbledPickedStats = [];
 
+function openHardercoreRulesModal() {
+    const el = document.getElementById('hardercore-rules-modal');
+    if (el) el.style.display = 'flex';
+}
+
+function closeHardercoreRulesModal() {
+    const el = document.getElementById('hardercore-rules-modal');
+    if (el) el.style.display = 'none';
+}
+
 function openHumbledModal() {
     if (hasBeenHumbled) { showAlertDialog({ title: 'HEAD TRAUMA', message: 'Transit already applied. Your SPECIAL has already been humbled.' }); return; }
+    const ruleEl = document.getElementById('humbled-perk-rule-text');
+    if (ruleEl) ruleEl.textContent = hardercore
+        ? 'No perks until your pre-transit level is reached, then every 3 levels.'
+        : 'Perks every 4 levels until pre-transit level.';
     _humbledPickedStats = [];
     renderHumbledPicker();
     document.getElementById('humbled-modal').style.display = 'flex';
@@ -6010,13 +6995,16 @@ function renderHumbledBanner() {
     if (!hasBeenHumbled) { el.style.display = 'none'; return; }
     const stats = Object.keys(humbledReductions);
     const reachedOld = charLevel >= humbledLevel;
+    const normalRule = hardercore ? 'PERKS EVERY 3 LEVELS' : 'PERKS EVERY 2 LEVELS';
     const perkRule = reachedOld
-        ? 'PERK PENALTY LIFTED — NORMAL RATES RESTORED'
-        : `PERKS EVERY 4 LEVELS UNTIL LVL ${humbledLevel} (CURRENTLY LVL ${charLevel})`;
+        ? `PERK PENALTY LIFTED - ${normalRule}`
+        : (hardercore
+            ? `NO PERKS UNTIL LVL ${humbledLevel} (CURRENTLY LVL ${charLevel})`
+            : `PERKS EVERY 4 LEVELS UNTIL LVL ${humbledLevel} (CURRENTLY LVL ${charLevel})`);
     el.style.display = 'flex';
     el.innerHTML = `
         <span class="hb-icon">☣</span>
-        <span class="hb-main">HEAD TRAUMA ACTIVE — PRE-TRANSIT LEVEL: <b>${humbledLevel}</b></span>
+        <span class="hb-main">HEAD TRAUMA ACTIVE - PRE-TRANSIT LEVEL: <b>${humbledLevel}</b></span>
         <span class="hb-sep">|</span>
         <span class="hb-stats">SPECIAL REDUCTIONS: ${stats.map(s=>`${s} -1`).join(', ')}</span>
         <span class="hb-sep">|</span>
@@ -6610,9 +7598,48 @@ function loadCollapsedSections() {
 /* ═══════════════════════════════════════════════
    KEYBOARD SHORTCUTS SYSTEM
 ═══════════════════════════════════════════════ */
+/* Keep keyboard focus inside whichever modal or full-screen overlay is open */
+function _activeFocusOverlay() {
+    const ids = OPENABLE_MODALS.concat(['vault-lockdown-overlay', 'mobile-preview-overlay']);
+    return ids.map(id => document.getElementById(id)).concat(document.querySelector('.confirm-dialog-overlay'))
+        .find(el => _modalOpen(el)) || null;
+}
+function _trapModalTab(overlay, e) {
+    const focusables = Array.from(overlay.querySelectorAll(
+        'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+    )).filter(el => el.getClientRects().length > 0);
+    if (!focusables.length) return;
+    const first = focusables[0];
+    const last = focusables[focusables.length - 1];
+    if (!overlay.contains(document.activeElement)) {
+        e.preventDefault();
+        first.focus();
+    } else if (e.shiftKey && document.activeElement === first) {
+        e.preventDefault();
+        last.focus();
+    } else if (!e.shiftKey && document.activeElement === last) {
+        e.preventDefault();
+        first.focus();
+    }
+}
+
 document.addEventListener('keydown', function(e) {
+    const focusOverlay = _activeFocusOverlay();
+    if (focusOverlay && e.key === 'Tab') { _trapModalTab(focusOverlay, e); return; }
     // The in-planner confirm/alert overlay owns the keyboard while it is open
     if (document.querySelector('.confirm-dialog-overlay')) return;
+    // Desktop mobile preview frame: ESC closes it
+    const previewOverlay = document.getElementById('mobile-preview-overlay');
+    if (previewOverlay && previewOverlay.style.display !== 'none') {
+        if (e.key === 'Escape') { e.preventDefault(); toggleMobilePreview(); }
+        return;
+    }
+    // Hardercore confirmation terminal: ESC turns back without applying
+    const hcOverlay = document.getElementById('vault-lockdown-overlay');
+    if (hcOverlay && hcOverlay.style.display !== 'none') {
+        if (e.key === 'Escape') { e.preventDefault(); cancelHardercore(); }
+        return;
+    }
     // Don't trigger shortcuts when typing in input fields
     if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') {
         // Allow ESC to blur/close even from inputs
@@ -6667,7 +7694,7 @@ const OPENABLE_MODALS = [
     'reward-perk-modal', 'internalized-modal', 'it-modal', 'perk-zoom-modal', 'trait-detail-modal',
     'special-info-modal', 'humbled-modal', 'build-manager-modal', 'tag-pick-modal', 'gear-effect-modal',
     'rollback-modal', 'action-star-modal', 'wishlist-modal', 'companion-modal', 'butch-modal',
-    'companion-zoom-modal'
+    'companion-zoom-modal', 'share-sheet-modal', 'compare-modal'
 ];
 
 function _modalOpen(el) {
@@ -6687,6 +7714,8 @@ function closeAnyOpenModal() {
         // Route modals that keep state through their real close handlers
         if (id === 'it-modal') { closeITModal(); return; }
         if (id === 'lvlup-modal') { closeLevelUpModal(); return; }
+        if (id === 'compare-modal') { closeCompareModal(); return; }
+        if (id === 'share-sheet-modal') { closeShareSheet(); return; }
         // Handle both open mechanisms: inline display (flex/block) and .active class
         modal.classList.remove('active');
         modal.style.display = '';

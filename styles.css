@@ -1,3 +1,16 @@
+/* ═══════════════════════════════════════════════════════════════════════
+   RESPONSIVE MAP — read this before changing layout rules
+   -----------------------------------------------------------------------
+   Breakpoints appear in document order; later blocks win at equal weight.
+     ≤1200 / ≤1000 / ≤768   legacy panel & overview breakpoints (mid-file)
+     ≤1024                  FINAL touch/mobile/tablet readability section
+                            (near the end — overrides most older rules)
+     ≤479                   narrow-phone cards (Skill Log, stacked Compare)
+     ≤1024 landscape        bottom-nav safe-area tweak
+     prefers-reduced-motion consolidated into ONE block near the end
+   Desktop chrome (>1024px) is untouched by the mobile section.
+   ═══════════════════════════════════════════════════════════════════════ */
+
 /* --- CORE VISUAL VARIABLES --- */
 :root { 
     --pip-color: #28ff28; 
@@ -232,6 +245,79 @@ header::before {
     color: var(--pip-color); 
     background: rgba(var(--pip-rgb),0.06) !important; 
 }
+
+.hardercore-row {
+    display: flex;
+    align-items: stretch;
+    border-left: 1px solid rgba(255,90,50,0.35);
+}
+.hardercore-label {
+    display: flex;
+    align-items: center;
+    padding: 0 10px;
+    font-size: 0.68rem;
+    letter-spacing: 1.4px;
+    color: rgba(255,140,100,0.85);
+    white-space: nowrap;
+}
+.hardercore-toggle {
+    border: none;
+    border-right: 1px solid rgba(255,90,50,0.35);
+    padding: 0 12px;
+    min-width: 54px;
+    cursor: pointer;
+    font-size: 0.72rem;
+    letter-spacing: 1.4px;
+    color: rgba(255,255,255,0.45);
+    background: transparent;
+    transition: all 0.15s;
+}
+.hardercore-toggle:not(:disabled):hover {
+    color: #ff9060;
+    background: rgba(255,90,50,0.10) !important;
+}
+.hardercore-toggle.active {
+    background: #d84820 !important;
+    color: #000 !important;
+    font-weight: bold;
+}
+.hardercore-toggle:disabled { cursor: not-allowed; opacity: 1; }
+.hardercore-lock-note {
+    display: flex;
+    align-items: center;
+    padding: 0 8px;
+    font-size: 0.62rem;
+    letter-spacing: 1px;
+    color: #ff9060;
+    white-space: nowrap;
+}
+.hardercore-help-btn {
+    border: none;
+    padding: 0 10px;
+    cursor: pointer;
+    font-size: 0.66rem;
+    letter-spacing: 1px;
+    color: rgba(255,255,255,0.4);
+    background: transparent;
+    white-space: nowrap;
+}
+.hardercore-help-btn:hover { color: #ff9060; }
+.hc-rules-section {
+    font-size: 0.68rem;
+    letter-spacing: 1.4px;
+    color: #ff9060;
+    border-bottom: 1px solid rgba(255,90,50,0.35);
+    padding: 8px 0 4px;
+    margin-top: 10px;
+}
+.hc-rules-list {
+    margin: 8px 0 4px;
+    padding-left: 20px;
+    font-size: 0.74em;
+    color: #c8c8c8;
+    line-height: 1.65;
+}
+.hc-rules-list li { margin-bottom: 4px; }
 
 .nuke-btn { 
     border: none !important;
@@ -486,8 +572,16 @@ h2::before {
     letter-spacing: 2px; color: var(--pip-color); opacity: 0.7;
     padding-bottom: 5px; text-align: center;
 }
-.ov-entry { font-size: 0.9rem; padding: 3px 2px; display: flex; justify-content: space-between; align-items: center; color: var(--text-mid); line-height: 1.4; overflow-wrap: break-word; word-break: break-word; }
-/* PERK & TRAIT LOG — 2 vertical columns: first column fills top-to-bottom, then the second (reads vertically) */
+.ov-entry { font-size: 0.9rem; padding: 3px 2px; display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; color: var(--text-mid); line-height: 1.4; overflow-wrap: break-word; word-break: break-word; }
+/* Perk/Trait log + implants summary use consistent 3-col rows: [LVL] [name] [type] */
+#ov-perks .ov-entry,
+#ov-implants .ov-entry {
+    display: grid;
+    grid-template-columns: 52px minmax(0, 1fr) auto;
+    align-items: start;
+    gap: 6px 8px;
+}
+/* PERK & TRAIT LOG - 2 vertical columns: first column fills top-to-bottom, then the second (reads vertically) */
 #ov-perks {
     column-count: 2;
     column-gap: 18px;
@@ -497,19 +591,20 @@ h2::before {
     break-inside: avoid;
     -webkit-column-break-inside: avoid;
 }
-@media (max-width: 1000px) {
-    #ov-perks { column-count: 1; column-rule: none; }
-}
-/* PERK & TRAIT LOG — every column on the same type size (nested icons/annotations keep their own scale) */
+/* PERK & TRAIT LOG - consistent row format: [LVL] [name] [type] */
 #ov-perks .ov-entry > span:first-child,
 #ov-perks .ov-entry > span:last-child { font-size: 0.9rem; }
-/* Overview IMPLANTS — 2 columns like the perk log */
+.ov-lvl { min-width: 52px; opacity: 0.55; font-size: 0.72rem; letter-spacing: 0.5px; white-space: nowrap; padding-top: 0.15em; }
+.ov-perk-name { min-width: 0; overflow-wrap: break-word; word-break: break-word; }
+.ov-perk-note { opacity: 0.55; font-size: 0.68rem; letter-spacing: 0.5px; text-transform: uppercase; white-space: nowrap; text-align: right; padding-top: 0.2em; }
+/* Overview IMPLANTS - 2 columns like the perk log */
 #ov-implants {
     display: grid;
     grid-template-columns: 1fr 1fr;
     gap: 2px 12px;
 }
 @media (max-width: 1000px) {
+    #ov-perks { column-count: 1; column-rule: none; }
     #ov-implants { grid-template-columns: 1fr; }
 }
 .ov-entry-clickable {
@@ -522,7 +617,12 @@ h2::before {
 .ov-entry-clickable:hover {
     background: rgba(255,255,255,0.07);
 }
-.ov-entry-clickable:hover > span:first-child {
+.ov-entry-clickable:hover .ov-perk-name {
+    text-decoration: underline;
+    text-underline-offset: 2px;
+}
+/* fallback for legacy ov-entry rows without .ov-perk-name (e.g. traits/gear cards) */
+.ov-entry-clickable:hover > span:first-child:not(.ov-lvl) {
     text-decoration: underline;
     text-underline-offset: 2px;
 }
@@ -1061,15 +1161,15 @@ h2::before {
 .modal-overlay {
     display: none; position: fixed; top: 0; left: 0; 
     width: 100vw; height: 100vh; z-index: 9999;
-    background: rgba(0,0,0,0.88); 
-    backdrop-filter: blur(2px);
+    background: rgba(0,0,0,0.92); 
     justify-content: center; align-items: center;
+    overscroll-behavior: contain;
 }
 .modal-overlay.active { display: flex; }
 .modal-box {
     border: 1px solid var(--pip-color); background: var(--pip-bg-2);
     padding: 22px; max-width: 480px; width: 90%;
-    box-shadow: var(--glow-lg, 0 0 28px rgba(var(--pip-rgb),0.15)), 0 0 80px rgba(0,0,0,0.8);
+    box-shadow: var(--glow-lg, 0 0 28px rgba(var(--pip-rgb),0.15)), 0 0 40px rgba(0,0,0,0.65);
 }
 .modal-box h2 { margin-top: 0; font-size: 1.05rem; letter-spacing: 2px; }
 .modal-box p { font-size: 0.93rem; opacity: 0.65; margin-bottom: 18px; }
@@ -1511,11 +1611,6 @@ h2::before {
     to {
         opacity: 1;
     }
-}
-
-/* Modal fade-in improvements */
-.modal-overlay {
-    animation: modalFadeIn 0.2s ease-out;
 }
 
 @keyframes modalFadeIn {
@@ -2365,6 +2460,7 @@ button,
     padding: 3px 10px;
 }
 
+/* RESPONSIVE: legacy layout breakpoints (≤1200 / ≤1000 / ≤768) */
 @media (max-width: 1200px) {
     .char-sheet-cols { grid-template-columns: 1fr 1fr; }
     .char-sheet-skills-col { grid-column: 1 / -1; }
@@ -2915,6 +3011,9 @@ button,
     flex-shrink: 0; white-space: nowrap;
 }
 .implant-desc { font-size: 0.82rem; opacity: 0.6; line-height: 1.6; }
+.implant-level { margin-left:auto; display:inline-flex; align-items:center; gap:4px; font-size:0.75rem; opacity:0.9; }
+.implant-level-label { opacity:0.7; }
+.implant-level-input { width:44px; background:rgba(0,0,0,0.25); color:inherit; border:1px solid rgba(128,216,255,0.35); padding:1px 4px; font:inherit; font-size:0.78rem; }
 
 /* ══ TAG! PICK MODAL ══ */
 .tag-pick-item {
@@ -3569,6 +3668,7 @@ button,
 .skilllog-budget-cell { font-size: 0.6rem !important; color: rgba(200,255,210,0.3) !important; padding: 3px 5px !important; }
 .skilllog-budget-total { text-align: center; font-size: 0.6rem; color: rgba(var(--pip-rgb),0.3); padding: 3px 8px; border-left: 1px solid rgba(var(--pip-rgb),0.08); }
 .skilllog-footnote { font-size: 0.55rem; opacity: 0.28; text-align: center; margin-top: 12px; letter-spacing: 0.04em; line-height: 1.8; }
+.skilllog-cards { display: none; }
 
 /* ══════════════════════════════════════════════
    SPECIAL INFO MODAL
@@ -5364,6 +5464,7 @@ body.theme-sierramadre {
         flex-wrap: wrap;
         gap: 4px;
     }
+    .hardercore-toggle, .hardercore-help-btn { min-height: 36px; }
     /* Prevent overflow */
     .tab-content { overflow-x: hidden; }
     .skill-list-2col { 
@@ -5659,10 +5760,27 @@ body.theme-vaulttec .left-panel::before {
 
 /* Fix 3: Overview Requirement Indicators */
 .ov-req-indicator {
-    display: inline-block;
-    font-size: 0.7rem;
+    display: inline-flex;
+    width: 0.9em;
+    justify-content: center;
+    align-items: center;
+    font-size: 0.75rem;
     margin-right: 6px;
     vertical-align: middle;
+    line-height: 1;
+    flex: 0 0 auto;
+}
+.ov-type-icon {
+    display: inline-flex;
+    width: 0.95em;
+    justify-content: center;
+    align-items: center;
+    margin-right: 6px;
+    vertical-align: middle;
+    line-height: 1;
+    font-size: 0.72em;
+    opacity: 0.75;
+    flex: 0 0 auto;
 }
 
 /* Perk rank numerals in the PERK & TRAIT LOG (I, II, III...) */
@@ -7232,6 +7350,355 @@ body.theme-owb h2 {
 body.theme-owb .plab-trait { color: #40f0d0; }
 
 /* ══════════════════════════════════════════════════════════════════
+   ARCHETYPE THEMES — one palette + backdrop motif per build (Stage 64)
+   Applied by scripts.js while an archetype build is loaded. Tokens are
+   the same ones the CW/MW and faction themes use, so every panel, chart
+   and glow picks them up without extra rules.
+══════════════════════════════════════════════════════════════════ */
+
+body { transition: background-color 0.2s ease, color 0.2s ease; }
+
+/* ── The Assassin — blade violet, knife-line + reticle ───────────── */
+body.theme-arch-the-assassin {
+    --pip-color: #b48cf0;
+    --pip-rgb: 180,140,240;
+    --pip-bg: #08040c;
+    --pip-bg-2: #0c0612;
+    --pip-bg-3: #06030a;
+    --pip-border: #2a1438;
+    --glow-sm: 0 0 6px rgba(180,140,240,.28);
+    --glow-md: 0 0 14px rgba(180,140,240,.22);
+    --glow-lg: 0 0 28px rgba(180,140,240,.16);
+    --tc-r: 176; --tc-g: 112; --tc-b: 224;
+}
+body.theme-arch-the-assassin {
+    background-image:
+        repeating-linear-gradient(115deg, transparent, transparent 180px, rgba(180,140,240,.05) 180px, rgba(180,140,240,.05) 181px),
+        radial-gradient(circle at 78% 24%, transparent 0 58px, rgba(180,140,240,.05) 58px 59px, transparent 59px 74px, rgba(180,140,240,.03) 74px 75px, transparent 75px),
+        radial-gradient(ellipse at 50% 0%, rgba(60,20,90,.35) 0%, transparent 65%),
+        repeating-linear-gradient(0deg, transparent, transparent 3px, rgba(0,0,0,.06) 3px, rgba(0,0,0,.06) 4px);
+}
+
+/* ── The Longshot — sage, topographic contours ───────────────────── */
+body.theme-arch-the-longshot {
+    --pip-color: #c8dc96;
+    --pip-rgb: 200,220,150;
+    --pip-bg: #050703;
+    --pip-bg-2: #0a0d06;
+    --pip-bg-3: #040602;
+    --pip-border: #24321a;
+    --glow-sm: 0 0 6px rgba(200,220,150,.28);
+    --glow-md: 0 0 14px rgba(200,220,150,.22);
+    --glow-lg: 0 0 28px rgba(200,220,150,.16);
+    --tc-r: 168; --tc-g: 200; --tc-b: 106;
+}
+body.theme-arch-the-longshot {
+    background-image:
+        repeating-radial-gradient(ellipse at 28% 42%, transparent 0 30px, rgba(200,220,150,.04) 30px 31px, transparent 31px 60px),
+        repeating-radial-gradient(ellipse at 76% 74%, transparent 0 26px, rgba(200,220,150,.028) 26px 27px, transparent 27px 54px),
+        radial-gradient(ellipse at 50% 0%, rgba(40,60,20,.32) 0%, transparent 65%),
+        repeating-linear-gradient(0deg, transparent, transparent 3px, rgba(0,0,0,.06) 3px, rgba(0,0,0,.06) 4px);
+}
+
+/* ── The Breacher — brass, hex armour seams ──────────────────────── */
+body.theme-arch-the-breacher {
+    --pip-color: #e8d21e;
+    --pip-rgb: 232,210,30;
+    --pip-bg: #0a0702;
+    --pip-bg-2: #120d03;
+    --pip-bg-3: #080601;
+    --pip-border: #3a2c10;
+    --glow-sm: 0 0 6px rgba(232,210,30,.28);
+    --glow-md: 0 0 14px rgba(232,210,30,.22);
+    --glow-lg: 0 0 28px rgba(232,210,30,.16);
+    --tc-r: 224; --tc-g: 176; --tc-b: 64;
+}
+body.theme-arch-the-breacher {
+    background-image:
+        repeating-linear-gradient(60deg, transparent, transparent 26px, rgba(232,210,30,.04) 26px 27px),
+        repeating-linear-gradient(-60deg, transparent, transparent 26px, rgba(232,210,30,.04) 26px 27px),
+        repeating-linear-gradient(0deg, transparent, transparent 52px, rgba(232,210,30,.03) 52px 53px),
+        radial-gradient(ellipse at 50% 0%, rgba(70,45,8,.34) 0%, transparent 65%),
+        repeating-linear-gradient(0deg, transparent, transparent 3px, rgba(0,0,0,.06) 3px, rgba(0,0,0,.06) 4px);
+}
+
+/* ── The Salesman — gold, ledger rules + pinstripe ───────────────── */
+body.theme-arch-the-salesman {
+    --pip-color: #b8902c;
+    --pip-rgb: 184,144,44;
+    --pip-bg: #0a0802;
+    --pip-bg-2: #141005;
+    --pip-bg-3: #080601;
+    --pip-border: #3c3212;
+    --glow-sm: 0 0 6px rgba(184,144,44,.28);
+    --glow-md: 0 0 14px rgba(184,144,44,.22);
+    --glow-lg: 0 0 28px rgba(184,144,44,.16);
+    --tc-r: 240; --tc-g: 200; --tc-b: 80;
+}
+body.theme-arch-the-salesman {
+    background-image:
+        repeating-linear-gradient(0deg, transparent, transparent 24px, rgba(184,144,44,.035) 24px 25px),
+        repeating-linear-gradient(90deg, transparent, transparent 3px, rgba(184,144,44,.012) 3px 4px),
+        radial-gradient(ellipse at 50% 0%, rgba(80,65,15,.32) 0%, transparent 65%),
+        repeating-linear-gradient(0deg, transparent, transparent 3px, rgba(0,0,0,.06) 3px, rgba(0,0,0,.06) 4px);
+}
+
+/* ── The Fractured — claret, split seam ──────────────────────────── */
+body.theme-arch-the-fractured {
+    --pip-color: #e85898;
+    --pip-rgb: 232,88,152;
+    --pip-bg: #0b0206;
+    --pip-bg-2: #150409;
+    --pip-bg-3: #090105;
+    --pip-border: #3a1220;
+    --glow-sm: 0 0 6px rgba(232,88,152,.28);
+    --glow-md: 0 0 14px rgba(232,88,152,.22);
+    --glow-lg: 0 0 28px rgba(232,88,152,.16);
+    --tc-r: 224; --tc-g: 80; --tc-b: 112;
+}
+body.theme-arch-the-fractured {
+    background-image:
+        linear-gradient(90deg, transparent 0 calc(50% - 1px), rgba(232,88,152,.06) calc(50% - 1px) 50%, transparent 50%),
+        linear-gradient(90deg, transparent 0 calc(50% + 1px), rgba(232,88,152,.04) calc(50% + 1px) 51%, transparent 51%),
+        repeating-linear-gradient(0deg, transparent, transparent 70px, rgba(232,88,152,.03) 70px 71px),
+        radial-gradient(ellipse at 50% 0%, rgba(80,10,30,.34) 0%, transparent 65%),
+        repeating-linear-gradient(0deg, transparent, transparent 3px, rgba(0,0,0,.06) 3px, rgba(0,0,0,.06) 4px);
+}
+
+/* ── The Grunt — olive, stencil grid ─────────────────────────────── */
+body.theme-arch-the-grunt {
+    --pip-color: #7c9a3e;
+    --pip-rgb: 124,154,62;
+    --pip-bg: #050702;
+    --pip-bg-2: #0b0e04;
+    --pip-bg-3: #040601;
+    --pip-border: #2a3012;
+    --glow-sm: 0 0 6px rgba(124,154,62,.28);
+    --glow-md: 0 0 14px rgba(124,154,62,.22);
+    --glow-lg: 0 0 28px rgba(124,154,62,.16);
+    --tc-r: 154; --tc-g: 176; --tc-b: 80;
+}
+body.theme-arch-the-grunt {
+    background-image:
+        repeating-linear-gradient(0deg, transparent, transparent 40px, rgba(124,154,62,.045) 40px 41px),
+        repeating-linear-gradient(90deg, transparent, transparent 40px, rgba(124,154,62,.045) 40px 41px),
+        repeating-linear-gradient(45deg, transparent, transparent 80px, rgba(124,154,62,.015) 80px 81px),
+        radial-gradient(ellipse at 50% 0%, rgba(45,55,15,.32) 0%, transparent 65%),
+        repeating-linear-gradient(0deg, transparent, transparent 3px, rgba(0,0,0,.06) 3px, rgba(0,0,0,.06) 4px);
+}
+
+/* ── The Pyro — ember, heat bloom + soot ─────────────────────────── */
+body.theme-arch-the-pyro {
+    --pip-color: #ff7028;
+    --pip-rgb: 255,112,40;
+    --pip-bg: #0a0301;
+    --pip-bg-2: #150602;
+    --pip-bg-3: #080201;
+    --pip-border: #3e1608;
+    --glow-sm: 0 0 6px rgba(255,112,40,.28);
+    --glow-md: 0 0 14px rgba(255,112,40,.22);
+    --glow-lg: 0 0 28px rgba(255,112,40,.16);
+    --tc-r: 255; --tc-g: 122; --tc-b: 48;
+}
+body.theme-arch-the-pyro {
+    background-image:
+        radial-gradient(ellipse at 50% 92%, rgba(255,112,40,.09) 0%, transparent 55%),
+        radial-gradient(ellipse at 16% 16%, rgba(255,112,40,.04) 0%, transparent 42%),
+        repeating-linear-gradient(0deg, transparent, transparent 6px, rgba(0,0,0,.10) 6px 7px),
+        repeating-linear-gradient(0deg, transparent, transparent 3px, rgba(0,0,0,.06) 3px, rgba(0,0,0,.06) 4px);
+}
+
+/* ── The Specialist — lab blue, blueprint grid ───────────────────── */
+body.theme-arch-the-specialist {
+    --pip-color: #5cb4ff;
+    --pip-rgb: 92,180,255;
+    --pip-bg: #01050b;
+    --pip-bg-2: #030a14;
+    --pip-bg-3: #000409;
+    --pip-border: #10304e;
+    --glow-sm: 0 0 6px rgba(92,180,255,.28);
+    --glow-md: 0 0 14px rgba(92,180,255,.22);
+    --glow-lg: 0 0 28px rgba(92,180,255,.16);
+    --tc-r: 96; --tc-g: 176; --tc-b: 255;
+}
+body.theme-arch-the-specialist {
+    background-image:
+        repeating-linear-gradient(0deg, transparent, transparent 20px, rgba(92,180,255,.04) 20px 21px),
+        repeating-linear-gradient(90deg, transparent, transparent 20px, rgba(92,180,255,.04) 20px 21px),
+        repeating-linear-gradient(0deg, transparent, transparent 100px, rgba(92,180,255,.045) 100px 101px),
+        repeating-linear-gradient(90deg, transparent, transparent 100px, rgba(92,180,255,.045) 100px 101px),
+        radial-gradient(ellipse at 50% 0%, rgba(8,35,65,.36) 0%, transparent 65%),
+        repeating-linear-gradient(0deg, transparent, transparent 3px, rgba(0,0,0,.06) 3px, rgba(0,0,0,.06) 4px);
+}
+
+/* ── The Shaman — ochre, organic contour ─────────────────────────── */
+body.theme-arch-the-shaman {
+    --pip-color: #d6b483;
+    --pip-rgb: 214,180,131;
+    --pip-bg: #060502;
+    --pip-bg-2: #0e0a04;
+    --pip-bg-3: #050401;
+    --pip-border: #352a14;
+    --glow-sm: 0 0 6px rgba(214,180,131,.28);
+    --glow-md: 0 0 14px rgba(214,180,131,.22);
+    --glow-lg: 0 0 28px rgba(214,180,131,.16);
+    --tc-r: 200; --tc-g: 160; --tc-b: 96;
+}
+body.theme-arch-the-shaman {
+    background-image:
+        repeating-radial-gradient(ellipse at 50% 110%, transparent 0 40px, rgba(214,180,131,.04) 40px 41px, transparent 41px 78px),
+        radial-gradient(ellipse at 50% 0%, rgba(70,50,20,.34) 0%, transparent 62%),
+        repeating-linear-gradient(0deg, transparent, transparent 3px, rgba(0,0,0,.06) 3px, rgba(0,0,0,.06) 4px);
+}
+
+/* ── The Boxer — ring red, rope lines ────────────────────────────── */
+body.theme-arch-the-boxer {
+    --pip-color: #ff7f6a;
+    --pip-rgb: 255,127,106;
+    --pip-bg: #0a0403;
+    --pip-bg-2: #140705;
+    --pip-bg-3: #080302;
+    --pip-border: #3a1612;
+    --glow-sm: 0 0 6px rgba(255,127,106,.28);
+    --glow-md: 0 0 14px rgba(255,127,106,.22);
+    --glow-lg: 0 0 28px rgba(255,127,106,.16);
+    --tc-r: 224; --tc-g: 96; --tc-b: 80;
+}
+body.theme-arch-the-boxer {
+    background-image:
+        repeating-linear-gradient(0deg, transparent, transparent 14px, rgba(255,127,106,.035) 14px 15px, transparent 15px 28px, rgba(255,127,106,.022) 28px 29px),
+        repeating-linear-gradient(0deg, transparent, transparent 90px, rgba(255,127,106,.045) 90px 91px),
+        radial-gradient(ellipse at 50% 0%, rgba(80,25,18,.32) 0%, transparent 65%),
+        repeating-linear-gradient(0deg, transparent, transparent 3px, rgba(0,0,0,.06) 3px, rgba(0,0,0,.06) 4px);
+}
+
+/* ── The Prophet — verdigris, stained-glass radial ───────────────── */
+body.theme-arch-the-prophet {
+    --pip-color: #3fc4b4;
+    --pip-rgb: 63,196,180;
+    --pip-bg: #020706;
+    --pip-bg-2: #05100d;
+    --pip-bg-3: #010605;
+    --pip-border: #0e3a30;
+    --glow-sm: 0 0 6px rgba(63,196,180,.28);
+    --glow-md: 0 0 14px rgba(63,196,180,.22);
+    --glow-lg: 0 0 28px rgba(63,196,180,.16);
+    --tc-r: 80; --tc-g: 192; --tc-b: 160;
+}
+body.theme-arch-the-prophet {
+    background-image:
+        repeating-conic-gradient(from 0deg at 50% 0%, rgba(63,196,180,.035) 0deg 15deg, transparent 15deg 30deg),
+        radial-gradient(ellipse at 50% 0%, rgba(10,70,55,.36) 0%, transparent 60%),
+        repeating-linear-gradient(0deg, transparent, transparent 3px, rgba(0,0,0,.06) 3px, rgba(0,0,0,.06) 4px);
+}
+
+/* ── The Psyker — psychic violet, interference rings ─────────────── */
+body.theme-arch-the-psyker {
+    --pip-color: #cc66f0;
+    --pip-rgb: 204,102,240;
+    --pip-bg: #05000a;
+    --pip-bg-2: #0a0214;
+    --pip-bg-3: #040008;
+    --pip-border: #2c1040;
+    --glow-sm: 0 0 6px rgba(204,102,240,.28);
+    --glow-md: 0 0 14px rgba(204,102,240,.22);
+    --glow-lg: 0 0 28px rgba(204,102,240,.16);
+    --tc-r: 192; --tc-g: 112; --tc-b: 255;
+}
+body.theme-arch-the-psyker {
+    background-image:
+        repeating-radial-gradient(circle at 50% 50%, transparent 0 46px, rgba(204,102,240,.04) 46px 47px, transparent 47px 92px),
+        repeating-radial-gradient(circle at 50% 50%, transparent 0 120px, rgba(204,102,240,.024) 120px 121px, transparent 121px 240px),
+        radial-gradient(ellipse at 50% 0%, rgba(55,10,85,.36) 0%, transparent 65%),
+        repeating-linear-gradient(0deg, transparent, transparent 3px, rgba(0,0,0,.06) 3px, rgba(0,0,0,.06) 4px);
+}
+
+/* ── The Pharmacist — chem green, pill grid + rules ──────────────── */
+body.theme-arch-the-pharmacist {
+    --pip-color: #72d894;
+    --pip-rgb: 114,216,148;
+    --pip-bg: #020804;
+    --pip-bg-2: #05120a;
+    --pip-bg-3: #010703;
+    --pip-border: #103a20;
+    --glow-sm: 0 0 6px rgba(114,216,148,.28);
+    --glow-md: 0 0 14px rgba(114,216,148,.22);
+    --glow-lg: 0 0 28px rgba(114,216,148,.16);
+    --tc-r: 112; --tc-g: 208; --tc-b: 144;
+}
+body.theme-arch-the-pharmacist {
+    background-image:
+        radial-gradient(circle at 30px 30px, rgba(114,216,148,.045) 0 3px, transparent 3px),
+        radial-gradient(circle at 60px 60px, rgba(114,216,148,.03) 0 3px, transparent 3px),
+        repeating-linear-gradient(0deg, transparent, transparent 26px, rgba(114,216,148,.03) 26px 27px),
+        radial-gradient(ellipse at 50% 0%, rgba(12,65,35,.34) 0%, transparent 65%),
+        repeating-linear-gradient(0deg, transparent, transparent 3px, rgba(0,0,0,.06) 3px, rgba(0,0,0,.06) 4px);
+}
+
+/* ── The Remnant — steel, corrugated plate ───────────────────────── */
+body.theme-arch-the-remnant {
+    --pip-color: #b0bcc8;
+    --pip-rgb: 176,188,200;
+    --pip-bg: #030507;
+    --pip-bg-2: #070b10;
+    --pip-bg-3: #020406;
+    --pip-border: #243040;
+    --glow-sm: 0 0 6px rgba(176,188,200,.28);
+    --glow-md: 0 0 14px rgba(176,188,200,.22);
+    --glow-lg: 0 0 28px rgba(176,188,200,.16);
+    --tc-r: 160; --tc-g: 176; --tc-b: 192;
+}
+body.theme-arch-the-remnant {
+    background-image:
+        repeating-linear-gradient(90deg, transparent, transparent 10px, rgba(176,188,200,.03) 10px 12px),
+        repeating-linear-gradient(90deg, transparent, transparent 40px, rgba(0,0,0,.10) 40px 42px),
+        repeating-linear-gradient(0deg, transparent, transparent 84px, rgba(176,188,200,.035) 84px 85px),
+        radial-gradient(ellipse at 50% 0%, rgba(35,50,65,.34) 0%, transparent 65%),
+        repeating-linear-gradient(0deg, transparent, transparent 3px, rgba(0,0,0,.06) 3px, rgba(0,0,0,.06) 4px);
+}
+
+/* ── The Monster — blood red, chain hatch ────────────────────────── */
+body.theme-arch-the-monster {
+    --pip-color: #e04030;
+    --pip-rgb: 224,64,48;
+    --pip-bg: #0a0202;
+    --pip-bg-2: #140504;
+    --pip-bg-3: #080101;
+    --pip-border: #3a0e0a;
+    --glow-sm: 0 0 6px rgba(224,64,48,.28);
+    --glow-md: 0 0 14px rgba(224,64,48,.22);
+    --glow-lg: 0 0 28px rgba(224,64,48,.16);
+    --tc-r: 224; --tc-g: 64; --tc-b: 48;
+}
+body.theme-arch-the-monster {
+    background-image:
+        repeating-linear-gradient(45deg, transparent, transparent 18px, rgba(224,64,48,.045) 18px 20px),
+        repeating-linear-gradient(-45deg, transparent, transparent 18px, rgba(224,64,48,.045) 18px 20px),
+        repeating-linear-gradient(0deg, transparent, transparent 80px, rgba(224,64,48,.03) 80px 81px),
+        radial-gradient(ellipse at 50% 0%, rgba(80,10,8,.36) 0%, transparent 65%),
+        repeating-linear-gradient(0deg, transparent, transparent 3px, rgba(0,0,0,.06) 3px, rgba(0,0,0,.06) 4px);
+}
+
+/* ── HUD panel: active archetype row ─────────────────────────────── */
+.hud-archetype-theme {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    margin-bottom: 6px;
+    padding: 6px 7px;
+    border: 1px solid rgba(var(--pip-rgb,40,255,40), .38);
+    background: rgba(var(--pip-rgb,40,255,40), .07);
+    animation: themePanelSlide 0.18s ease;
+}
+.hud-arch-icon { font-size: 0.95rem; line-height: 1; }
+.hud-arch-label { display: flex; flex-direction: column; gap: 1px; min-width: 0; flex: 1; }
+.hud-arch-kicker { font-size: 0.5rem; letter-spacing: 0.16em; opacity: 0.55; }
+.hud-arch-name { font-size: 0.62rem; font-weight: bold; letter-spacing: 0.08em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hud-arch-active { font-size: 0.5rem; letter-spacing: 0.14em; padding: 2px 5px; border: 1px solid rgba(var(--pip-rgb,40,255,40), .40); opacity: 0.8; white-space: nowrap; }
+.hud-arch-clear { background: none; border: 1px solid transparent; color: var(--pip-color); cursor: pointer; font-size: 0.7rem; line-height: 1; padding: 2px 5px; }
+.hud-arch-clear:hover { border-color: var(--pip-border); background: rgba(255,255,255,0.06); }
+
+/* ══════════════════════════════════════════════════════════════════
    SPECIAL PANEL — BASE TOGGLE & IMPROVED BONUS DISPLAY
 ══════════════════════════════════════════════════════════════════ */
 
@@ -7421,8 +7888,8 @@ body.theme-owb .plab-trait { color: #40f0d0; }
 .progressive-reveal { animation: rowReveal 0.3s ease forwards; }
 
 .modal-overlay { transition: opacity 0.15s ease; }
-.modal-box { transition: all 0.2s ease; }
-button, input { transition: all 0.15s ease; }
+.modal-box { transition: opacity 0.15s ease, transform 0.15s ease; }
+button, input { transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease; }
 
 #drop-overlay { font-family: var(--font-main); }
 #drop-overlay .drop-msg {
@@ -7638,6 +8105,674 @@ button, input { transition: all 0.15s ease; }
     100% { transform: translate(58px,96px) rotate(720deg); }
 }
 
+/* ══════════════════════════════════════════════════════════════════
+   HARDERCORE VAULT LOCKDOWN (Stage 71)
+   Fallout / Pip-Boy red-alert override while Hardercore is locked for
+   the sheet, plus the readable confirmation terminal. Slow alert pulse
+   only — no strobe or screen shake.
+   ══════════════════════════════════════════════════════════════════ */
+@keyframes vaultAlertPulse {
+    0%, 100% { box-shadow: inset 0 0 0 3px rgba(255,59,40,0.85), inset 0 0 90px rgba(255,20,10,0.28); }
+    50%      { box-shadow: inset 0 0 0 3px rgba(255,59,40,0.25), inset 0 0 30px rgba(255,20,10,0.06); }
+}
+@keyframes vaultBadgePulse {
+    0%, 100% { opacity: 1; border-color: rgba(255,59,40,0.85); }
+    50%      { opacity: 0.6; border-color: rgba(255,59,40,0.30); }
+}
+@keyframes vaultLockPulse {
+    0%, 100% { opacity: 1; filter: drop-shadow(0 0 4px rgba(255,59,40,0.55)); }
+    50%      { opacity: 0.6; filter: none; }
+}
+@keyframes vaultScreenFade {
+    from { opacity: 0; }
+    to   { opacity: 1; }
+}
+@keyframes vaultScreenExit {
+    from { opacity: 1; }
+    to   { opacity: 0; }
+}
+@keyframes vaultCursorBlink {
+    0%, 49%   { opacity: 1; }
+    50%, 100% { opacity: 0; }
+}
+
+body.theme-vault-lockdown {
+    --pip-color: #ff3b28 !important;
+    --pip-rgb: 255,59,40 !important;
+    --pip-bg: #0d0202 !important;
+    --pip-bg-2: #160404 !important;
+    --pip-bg-3: #090101 !important;
+    --pip-border: #6b1210 !important;
+    --glow-sm: 0 0 6px rgba(255,59,40,0.38) !important;
+    --glow-md: 0 0 14px rgba(255,59,40,0.30) !important;
+    --glow-lg: 0 0 28px rgba(255,59,40,0.22) !important;
+    --tc-r: 255 !important; --tc-g: 59 !important; --tc-b: 40 !important;
+    background-image:
+        repeating-linear-gradient(135deg, rgba(255,40,20,0.04) 0, rgba(255,40,20,0.04) 14px, transparent 14px, transparent 28px),
+        radial-gradient(ellipse at 50% 0%, rgba(180,10,5,0.28) 0%, transparent 70%),
+        repeating-linear-gradient(0deg, transparent, transparent 3px, rgba(0,0,0,0.10) 3px, rgba(0,0,0,0.10) 4px) !important;
+}
+body.theme-vault-lockdown::after {
+    content: '';
+    position: fixed;
+    inset: 0;
+    z-index: 99990;
+    pointer-events: none;
+    animation: vaultAlertPulse 1.8s ease-in-out infinite;
+}
+.lockdown-badge {
+    display: flex;
+    align-items: center;
+    padding: 0 10px;
+    font-size: 0.66rem;
+    letter-spacing: 1.2px;
+    color: #ff9060;
+    border-left: 1px solid rgba(255,59,40,0.85);
+    white-space: nowrap;
+    animation: vaultBadgePulse 1.8s ease-in-out infinite;
+}
+.hc-lock-icon {
+    display: block;
+    color: #ff6030;
+    animation: vaultLockPulse 1.8s ease-in-out infinite;
+}
+#vault-lockdown-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 999995;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    pointer-events: auto;
+    background: rgba(6,3,2,0.82);
+    animation: vaultScreenFade 0.25s ease-out;
+}
+#vault-lockdown-overlay.lockdown-exit { animation: vaultScreenExit 0.4s ease-out forwards; }
+.vault-lockdown-terminal {
+    width: min(660px, 92vw);
+    max-height: 86vh;
+    overflow-y: auto;
+    border: 1px solid #ff3b28;
+    background: rgba(10,3,2,0.97);
+    padding: 24px 28px 26px;
+    box-shadow: 0 0 40px rgba(255,40,20,0.28), inset 0 0 24px rgba(255,40,20,0.08);
+    font-size: 1.05rem;
+    line-height: 1.7;
+    color: #ffb494;
+}
+.vault-lockdown-head {
+    border-bottom: 1px dashed rgba(255,59,40,0.55);
+    padding-bottom: 10px;
+    margin-bottom: 14px;
+    letter-spacing: 2px;
+    font-size: 1.1rem;
+    color: #ff6030;
+}
+.vault-lockdown-line { min-height: 1.7em; }
+.vault-lockdown-line:last-of-type::after {
+    content: '▌';
+    margin-left: 4px;
+    animation: vaultCursorBlink 0.9s steps(1,end) infinite;
+}
+.vault-lockdown-rules {
+    margin: 14px 0;
+    padding: 12px 18px;
+    border: 1px solid rgba(255,59,40,0.35);
+    background: rgba(255,40,20,0.05);
+    font-size: 0.94em;
+    line-height: 1.65;
+}
+.vault-lockdown-rules ul {
+    margin: 8px 0 0;
+    padding-left: 22px;
+}
+.vault-lockdown-rules li { margin-bottom: 5px; }
+.vault-lockdown-alert {
+    margin-top: 14px;
+    border-top: 1px dashed rgba(255,59,40,0.55);
+    padding-top: 12px;
+    letter-spacing: 1.6px;
+    font-size: 0.96em;
+    color: #ff6030;
+}
+.vault-lockdown-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 12px;
+    margin-top: 18px;
+}
+.vault-lockdown-actions .action-btn {
+    width: auto;
+    height: 40px;
+    padding: 0 20px;
+    font-size: 0.96rem;
+    margin-bottom: 0;
+}
+.vault-lockdown-engage {
+    border-color: #ff3b28 !important;
+    color: #ff9060 !important;
+    font-weight: bold;
+}
+.vault-lockdown-engage:hover {
+    background: rgba(255,59,40,0.16) !important;
+}
+#vault-lockdown-engaged {
+    text-align: center;
+    letter-spacing: 2px;
+    font-size: 1.15rem;
+    color: #ff6030;
+    padding: 20px 0 10px;
+}
+/* RESPONSIVE: consolidated reduced-motion overrides */
 @media (prefers-reduced-motion: reduce) {
+    body { transition: none; }
     .dice-roll-overlay { display: none; }
+    body.theme-vault-lockdown::after,
+    .lockdown-badge,
+    .hc-lock-icon,
+    #vault-lockdown-overlay,
+    .vault-lockdown-line::after { animation: none !important; }
+}
+
+/* ═══════════════════════════════════════════════════════════════════════
+   SHAREABLE BUILD SHEET & BUILD COMPARISON
+   ═══════════════════════════════════════════════════════════════════════ */
+.share-sheet-btn { grid-column: 1 / -1; border-color: var(--pip-color) !important; }
+.share-sheet-textarea {
+    width: 100%; box-sizing: border-box; min-height: 46vh; resize: vertical;
+    background: rgba(0,0,0,0.55); color: var(--pip-color);
+    border: 1px solid rgba(var(--pip-rgb),0.35); border-radius: 3px;
+    padding: 12px 14px; font-family: var(--font-main, monospace);
+    font-size: 0.76rem; line-height: 1.65; letter-spacing: 0.03em;
+}
+.compare-controls {
+    display: flex; align-items: flex-end; gap: 12px; flex-wrap: wrap;
+    padding: 10px 0; border-top: 1px solid rgba(255,216,96,0.2);
+    border-bottom: 1px solid rgba(255,216,96,0.2); margin: 10px 0;
+}
+.cmp-select-label, .cmp-diffs-label {
+    display: flex; flex-direction: column; gap: 4px;
+    font-size: 0.72rem; letter-spacing: 0.08em; color: #ffd860;
+}
+.cmp-select-label { flex: 1 1 220px; }
+.cmp-select {
+    background: rgba(0,0,0,0.6); color: var(--pip-color);
+    border: 1px solid rgba(255,216,96,0.35); border-radius: 2px;
+    padding: 8px 10px; font-family: var(--font-main, monospace); font-size: 0.78rem;
+}
+.cmp-diffs-label { flex-direction: row; align-items: center; min-height: 36px; cursor: pointer; }
+.cmp-diffs-label input { accent-color: #ffd860; width: 16px; height: 16px; }
+.compare-summary { font-size: 0.74rem; letter-spacing: 0.08em; color: #ffd860; margin-bottom: 8px; }
+.compare-body { font-family: var(--font-main, monospace); font-size: 0.76rem; }
+.cmp-col-heads, .cmp-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.cmp-col-heads {
+    position: sticky; top: 0; z-index: 2; background: var(--pip-bg-2, #0a100a);
+    color: #ffd860; font-weight: bold; letter-spacing: 0.08em;
+    padding: 8px 0; border-bottom: 1px solid rgba(255,216,96,0.35);
+}
+.cmp-section {
+    color: var(--pip-color); letter-spacing: 0.1em; font-weight: bold;
+    margin-top: 12px; padding: 6px 8px;
+    background: rgba(var(--pip-rgb),0.08);
+    border-left: 2px solid var(--pip-color);
+}
+.cmp-row { padding: 4px 8px; border-bottom: 1px solid rgba(var(--pip-rgb),0.08); }
+.cmp-row:nth-child(even) { background: rgba(var(--pip-rgb),0.02); }
+.cmp-cell { overflow-wrap: anywhere; }
+.cmp-diff { background: rgba(255,216,96,0.08) !important; }
+.cmp-diff .cmp-cell { color: #ffd860; }
+.cmp-empty { color: rgba(255,255,255,0.3) !important; }
+
+/* ═══════════════════════════════════════════════════════════════════════
+   DESKTOP MOBILE-LAYOUT PREVIEW (phone-frame iframe)
+   ═══════════════════════════════════════════════════════════════════════ */
+.mobile-preview-btn {
+    border: 1px solid rgba(var(--pip-rgb,40,255,40),0.45) !important;
+    padding: 0 12px !important;
+    font-size: 0.75rem !important;
+    letter-spacing: 0.08em;
+    font-weight: bold;
+    white-space: nowrap;
+    cursor: pointer;
+    min-height: 32px;
+}
+.mobile-preview-btn:hover { background: rgba(var(--pip-rgb,40,255,40),0.12); }
+.mobile-preview-overlay {
+    position: fixed; inset: 0; z-index: 9000;
+    background: rgba(0,0,0,0.82);
+    backdrop-filter: blur(4px);
+    display: flex; align-items: center; justify-content: center;
+    padding: 16px;
+}
+.mobile-preview-shell {
+    display: flex; flex-direction: column; align-items: center;
+    max-height: 100%; max-width: 100%; gap: 10px;
+}
+.mobile-preview-toolbar {
+    display: flex; align-items: center; flex-wrap: wrap; justify-content: center;
+    gap: 10px; padding: 8px 14px;
+    background: var(--pip-bg-2);
+    border: 1px solid rgba(var(--pip-rgb,40,255,40),0.3);
+    font-size: 0.8rem; letter-spacing: 0.08em;
+}
+.mobile-preview-title { font-weight: bold; }
+.mobile-preview-note {
+    opacity: 0.55; font-size: 0.72rem; margin-left: 8px; letter-spacing: 0.04em;
+}
+.mobile-preview-sizes { display: flex; gap: 4px; }
+.mp-size-btn, .mp-tool-btn {
+    border: 1px solid rgba(var(--pip-rgb,40,255,40),0.35) !important;
+    padding: 6px 10px !important;
+    min-height: 34px; font-size: 0.78rem !important;
+    cursor: pointer; letter-spacing: 0.06em;
+}
+.mp-size-btn.active, .mp-size-btn:hover, .mp-tool-btn:hover {
+    background: var(--pip-color) !important; color: #000 !important;
+}
+.mp-size-btn small {
+    font-size: 0.65rem; opacity: 0.65; margin-left: 4px; letter-spacing: 0.04em;
+}
+.mp-size-btn.active small { opacity: 0.85; }
+.mp-close { border-color: rgba(255,90,70,0.55) !important; color: #ff8a70 !important; }
+.mp-close:hover { background: #ff3b28 !important; color: #000 !important; }
+.mobile-preview-device {
+    width: 390px; max-width: 100%;
+    height: min(844px, calc(100vh - 90px));
+    border: 8px solid #1c2420;
+    border-radius: 22px;
+    box-shadow: 0 0 0 1px rgba(255,255,255,0.12), 0 20px 60px rgba(0,0,0,0.8);
+    overflow: hidden; background: #000;
+    transition: width 0.18s ease;
+}
+#mobile-preview-frame { width: 100%; height: 100%; border: none; display: block; }
+
+/* ═══════════════════════════════════════════════════════════════════════
+   MOBILE / FOLDABLE / TABLET READABILITY REVAMP — ALL TABS  (<= 1024px)
+   Appended last so every tab shares one consistent type/touch/card system.
+   Covers closed phones, unfolded foldables, and portrait/landscape tablets.
+   ═══════════════════════════════════════════════════════════════════════ */
+@media (max-width: 1024px) {
+    /* ── Foundation: legible type floor, natural page scroll, safe areas ── */
+    html { -webkit-text-size-adjust: 100%; }
+    body {
+        font-size: 16px;
+        line-height: 1.5;
+        height: auto; min-height: 100dvh;
+        overflow-y: auto; overflow-x: hidden;
+        padding-bottom: calc(76px + env(safe-area-inset-bottom, 0px)) !important;
+    }
+    .wrapper {
+        display: flex; flex-direction: column;
+        height: auto; max-width: 100vw;
+        padding: 10px 10px 16px; gap: 10px;
+        overflow-x: hidden;
+    }
+    .wrapper > *, .tab-content > *, .ov-card > *, .char-sheet-col > *,
+    .grid-tidy > *, .perk-card > *, .gear-card-fields > * { min-width: 0; }
+    section, .wrapper > section {
+        width: 100%; height: auto; max-height: none;
+        padding: 12px !important;
+        overflow: visible;
+        border: 1px solid var(--card-border);
+        border-radius: 3px;
+        background: rgba(0,0,0,0.16);
+    }
+    .scroll-v, .tab-content {
+        height: auto !important; max-height: none !important;
+        overflow: visible !important; overflow-x: hidden !important;
+    }
+    h2, .books-title, .skilllog-title, .gear-tab-title, .uni-section-header h2,
+    .char-banner-name, .prog-section-label, .cs-label, .ov-sub,
+    .implant-group-title, .section-label {
+        font-size: 0.95rem !important;
+        line-height: 1.35;
+        letter-spacing: 0.06em !important;
+    }
+    .ov-lvl, .ov-perk-note, .perk-req, .gear-field-label, .book-copy-detail,
+    .bobble-loc, .credits-box, #sync-status, .uni-filter-btn, .sort-btn,
+    .picker-sort-btn, .picker-sort-label, .feature-btn, .action-btn, .lvl-tag,
+    .prog-rank-badge, .implant-stat-badge, .cat-pct, .tag-marker,
+    .prog-notes-input, .implant-desc, .perk-missing, .lvlup-attr-label,
+    .cs-sublabel, .creation-lock-note, .books-sub, .skilllog-sub {
+        font-size: 0.8rem !important;
+        letter-spacing: 0.04em !important;
+    }
+    input, select, textarea, .gear-field-input, .gear-field-select,
+    .prog-name-input, .prog-notes-input, .pip-search, .implant-level-input,
+    #user-notes { font-size: 16px !important; }
+    button, .action-btn, .sort-btn, .feature-btn, .uni-filter-btn,
+    .picker-sort-btn, .gear-add-btn, .gear-effects-add-btn, .cs-add-btn,
+    .prog-section-btn, .uni-toggle-all-btn, .hardercore-toggle,
+    .hardercore-help-btn, .toggle-group button, .modal-cancel-btn,
+    .randomize-btn, .notes-toggle-btn, .lvlup-open-btn, .rollback-btn,
+    .transit-btn, .spec-detail-toggle-btn, .spec-base-toggle-btn {
+        min-height: 44px !important;
+        padding: 10px 12px !important;
+        font-size: 0.85rem !important;
+    }
+    input[type="checkbox"], input[type="radio"] {
+        width: 22px; height: 22px; min-width: 22px; min-height: 22px;
+        accent-color: var(--pip-color);
+    }
+    .pip-search { width: 100%; margin-bottom: 10px; min-height: 46px; }
+
+    /* ── Header + bottom nav + MORE sheet ── */
+    .tab-nav { display: none !important; }
+    .mobile-bottom-nav { display: flex !important; }
+    .build-summary-drawer, .drawer-toggle-btn { display: none !important; }
+    .mobile-nav-btn { flex: 0 1 150px; }
+    header { padding: 10px 12px !important; height: auto !important; overflow: visible !important; }
+    .header-controls { flex-direction: column; align-items: stretch; gap: 10px; height: auto; padding: 0; }
+    .os-title {
+        justify-content: center; border-right: none;
+        padding: 2px 0 8px; white-space: normal; text-align: center;
+        font-size: 1.05rem !important;
+    }
+    .os-title-sub { display: block; font-size: 0.72rem; margin-top: 4px; opacity: 0.7; }
+    .settings-block { flex-direction: column; align-items: stretch; gap: 8px; height: auto; }
+    .toggle-group { width: 100%; }
+    .toggle-group button { flex: 1; font-size: 0.9rem !important; min-height: 46px !important; }
+    .hardercore-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; width: 100%; }
+    .hardercore-label { font-size: 0.85rem; }
+    .hardercore-toggle { min-width: 68px; }
+    .lockdown-badge { font-size: 0.85rem !important; padding: 6px 10px !important; }
+    #undo-btn { min-width: 110px; }
+    .nuke-btn { min-width: 56px; }
+    #mobile-preview-btn { display: none !important; }
+    .mobile-bottom-nav {
+        height: calc(64px + env(safe-area-inset-bottom, 0px));
+        padding: 0 4px env(safe-area-inset-bottom, 0px);
+    }
+    .mobile-nav-btn { gap: 3px; font-size: 1.2rem; min-height: 56px; }
+    .mobile-nav-btn span { font-size: 0.72rem !important; letter-spacing: 0.04em; font-weight: bold; }
+    .mobile-nav-btn.mobile-nav-active { border-top: 3px solid var(--pip-color); }
+    .mobile-more-sheet { padding: 14px 12px calc(16px + env(safe-area-inset-bottom, 0px)); gap: 8px; }
+    .mobile-more-title { font-size: 0.8rem; letter-spacing: 0.12em; opacity: 0.75; }
+    .mobile-more-item { min-height: 50px; font-size: 0.9rem; letter-spacing: 0.06em; }
+    .mobile-more-close { min-height: 46px; font-size: 0.85rem; }
+
+    /* ── BUILD / OVERVIEW ── */
+    .char-banner { flex-direction: column; align-items: stretch; gap: 10px; padding: 4px 0 12px; }
+    .char-banner-name { text-align: center; font-size: 1.6rem !important; word-break: break-word; }
+    .char-banner-spec { display: grid; grid-template-columns: repeat(7, minmax(0,1fr)); gap: 4px; width: 100%; }
+    .char-banner-stat { padding: 6px 2px; min-width: 0; }
+    .char-banner-stat-key { font-size: 0.72rem !important; }
+    .char-banner-stat-val { font-size: 1.15rem !important; }
+    .build-features-bar { display: grid; grid-template-columns: 1fr; gap: 8px; margin: 10px 0; }
+    .feature-btn { width: 100%; min-height: 46px; font-size: 0.85rem !important; }
+    .char-sheet-cols { display: flex; flex-direction: column; gap: 10px; }
+    .char-sheet-col { padding: 12px; border: 1px solid var(--card-border); background: var(--card-bg); }
+    .cs-header, .special-header-row { flex-wrap: wrap; gap: 8px; padding-bottom: 10px; border-bottom: 1px solid var(--pip-border); margin-bottom: 10px; }
+    .tag-grid { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 8px; }
+    .tag-grid .grid-item { min-height: 44px; padding: 10px; font-size: 0.9rem !important; }
+    .ov-traits-inline { display: flex; flex-direction: column; gap: 6px; }
+    .ov-trait-entry { padding: 9px 10px; font-size: 0.9rem !important; border: 1px solid var(--card-border); min-height: 42px; }
+    .ov-trait-dot { font-size: 1rem; }
+    .lvlup-open-btn, .rollback-btn, .transit-btn { min-height: 44px; font-size: 0.82rem !important; padding: 8px 10px !important; }
+    .section-collapse-btn { width: 44px !important; height: 44px !important; min-width: 44px; padding: 0 !important; font-size: 1rem; }
+    [onclick^="removeInternalizedTrait"] { min-width: 44px !important; min-height: 44px !important; font-size: 0.85rem !important; padding: 10px !important; }
+    .companions-lvlup-wrap { display: flex; flex-direction: column; gap: 10px; }
+    .companions-card { width: 100%; font-size: 0.9rem !important; }
+    .ov-grid { display: flex; flex-direction: column; gap: 10px; margin-top: 14px !important; }
+    .ov-card { padding: 12px !important; margin-bottom: 10px; }
+    .ov-sub { text-align: left; font-size: 0.9rem !important; padding-bottom: 8px; margin-bottom: 10px; }
+    #ov-perks { column-count: 1 !important; column-rule: none !important; display: flex; flex-direction: column; gap: 6px; }
+    #ov-perks .ov-entry, #ov-implants .ov-entry, .ov-entry {
+        display: flex !important; flex-direction: column; align-items: flex-start;
+        gap: 4px; padding: 9px 10px !important;
+        border: 1px solid var(--card-border); background: rgba(255,255,255,0.02);
+        font-size: 0.92rem !important; line-height: 1.45;
+    }
+    .ov-entry > div { flex-wrap: wrap; }
+    #ov-perks .ov-entry > span:first-child, #ov-perks .ov-entry > span:last-child { font-size: inherit !important; }
+    .ov-lvl { opacity: 0.85; font-size: 0.78rem !important; }
+    .ov-perk-name { font-size: 0.95rem !important; font-weight: bold; }
+    .ov-perk-note { font-size: 0.75rem !important; text-align: left; white-space: normal; opacity: 0.75; }
+    .ov-req-indicator { font-size: 1rem !important; margin-right: 4px; }
+    #ov-implants { display: flex; flex-direction: column; gap: 6px; font-size: 0.9rem !important; }
+    .ov-entry > span, .ov-entry span[style*="font-size"] { font-size: 0.78rem !important; }
+    .ov-entry .ov-lvl, .ov-entry .ov-perk-note { font-size: 0.78rem !important; }
+    .ov-entry .ov-perk-name { font-size: 0.95rem !important; }
+    .ov-type-icon { font-size: 0.8rem !important; }
+    .perks-controls > span { font-size: 0.8rem !important; }
+
+    /* ── SPECIAL ── */
+    .special-compact-grid { gap: 8px; margin-bottom: 12px; }
+    .special-compact-grid .special-row { padding: 10px 12px !important; gap: 6px; }
+    .spec-card-top { margin-bottom: 6px; }
+    .spec-abbr-lg { font-size: 1.1rem !important; letter-spacing: 0.1em; }
+    .spec-card-mid { min-height: 48px; }
+    .special-controls button.special-btn { min-width: 46px; min-height: 46px; font-size: 1.3rem; }
+    .spec-val, .special-compact-grid .special-val { font-size: 1.5rem !important; min-width: 2ch; text-align: center; }
+    .spec-rank-title, .spec-source-badge, .spec-no-mods { font-size: 0.78rem !important; }
+    .spec-detailed-sources { display: flex; flex-wrap: wrap; gap: 4px; }
+    .commend-header { font-size: 0.9rem; }
+    #badge-panel { display: flex; flex-wrap: wrap; gap: 6px; }
+
+    /* ── Skills + level-up modal ── */
+    .skill-list, .skill-list-2col { display: flex; flex-direction: column; gap: 6px !important; }
+    .skill-row { grid-template-columns: minmax(0,1fr) 90px 44px !important; min-height: 44px; padding: 8px 10px !important; gap: 10px !important; font-size: 0.95rem !important; }
+    .skill-row-name { font-size: 0.95rem !important; }
+    .skill-row-val { font-size: 1.05rem !important; }
+    .skill-row-bar { height: 8px !important; }
+    .lvlup-skill-grid { max-height: none; }
+    .lvlup-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px !important; }
+    .lvlup-tag-star { font-size: 1rem; }
+    .lvlup-skill-name { font-size: 0.98rem !important; flex: 1 1 120px; }
+    .lvlup-cur, .lvlup-delta, .lvlup-new, .lvlup-cost { font-size: 0.85rem !important; }
+    .lvlup-ctrl { flex: 0 0 auto; }
+    .lvlup-adj { width: 40px !important; height: 40px !important; font-size: 1.3rem !important; }
+    .lvlup-attribute-grid { grid-template-columns: 1fr !important; gap: 8px; }
+    .lvlup-attr-btn { min-height: 54px; font-size: 0.9rem; }
+    .lvlup-actions { flex-direction: column; }
+    .lvlup-actions > button { width: 100% !important; flex: 1 1 auto !important; min-height: 48px !important; }
+
+    /* ── TRAITS / IMPLANTS ── */
+    .prog-section-label { flex-wrap: wrap; gap: 8px; padding: 10px 12px; font-size: 0.95rem !important; }
+    .prog-section-sub { font-size: 0.78rem !important; flex-basis: 100%; line-height: 1.5; }
+    .prog-section-btn { margin-left: auto; }
+    .prog-grid { gap: 10px; }
+    .prog-row { padding: 10px 12px; }
+    .prog-card-header { flex-wrap: wrap; gap: 6px; padding: 0 0 8px; }
+    .prog-name-input { font-size: 16px !important; min-height: 40px; }
+    .prog-notes-input { font-size: 15px !important; min-height: 40px; }
+    .lvl-tag, .prog-rank-badge, .prog-clear-btn { font-size: 0.8rem !important; min-height: 32px; }
+    .starting-traits-wrap { display: flex; flex-direction: column; gap: 8px; }
+    .st-tag-chip { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 12px; min-height: 48px; font-size: 0.9rem; }
+    .st-tag-name { font-size: 0.92rem; flex: 1 1 auto; }
+    .st-tag-detail-btn, .st-tag-remove { min-width: 40px; min-height: 40px; font-size: 0.85rem; }
+    .implant-grid { grid-template-columns: 1fr !important; gap: 10px; }
+    .implant-item { padding: 12px; }
+    .implant-item-top { flex-wrap: wrap; gap: 8px; }
+    .implant-name { font-size: 0.95rem !important; flex: 1 1 160px; }
+    .implant-stat-badge { font-size: 0.8rem !important; }
+    .implant-desc { font-size: 0.85rem !important; }
+    .implant-level-input { width: 56px; height: 40px; font-size: 16px !important; }
+    .implant-group-title { font-size: 0.95rem !important; padding: 8px 0; }
+    .implant-slot-counter { font-size: 0.8rem; }
+
+    /* ── ALL PERKS / PICKERS / MODALS ── */
+    .perks-controls { flex-direction: column; align-items: stretch; gap: 8px; }
+    .perks-controls .pip-search { margin-bottom: 0; }
+    .perks-sort-group { display: flex; flex-wrap: wrap; gap: 6px; }
+    .sort-btn, .picker-sort-btn { min-height: 44px; padding: 10px 12px; font-size: 0.82rem !important; }
+    .perk-card { padding: 14px !important; gap: 6px; }
+    .perk-card-header { flex-wrap: wrap; gap: 8px; }
+    .perk-card h3 { font-size: 1.05rem !important; line-height: 1.35; flex: 1 1 160px; word-break: break-word; }
+    .perk-rank-badge { font-size: 0.8rem !important; padding: 4px 8px; }
+    .perk-req { font-size: 0.85rem !important; }
+    .perk-desc { font-size: 0.95rem !important; line-height: 1.55; }
+    .perk-missing { font-size: 0.8rem !important; }
+    .perk-card-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; width: 100%; }
+    .perk-card .action-btn, .perk-card .perk-wishlist-action {
+        width: 100% !important; min-width: 0 !important;
+        min-height: 44px; font-size: 0.82rem !important; padding: 10px 6px !important;
+    }
+    .perk-picker-grid, .ptrait-grid { grid-template-columns: 1fr !important; gap: 10px; }
+    .ac-item-name { font-size: 1rem !important; }
+    .ac-item-req { font-size: 0.8rem !important; }
+    .prog-ac-item { padding: 12px; }
+    .picker-sort-row { flex-wrap: wrap; }
+    .modal-overlay { padding: 0 !important; align-items: flex-end !important; }
+    .modal-box, .lvlup-box, .perk-picker-box {
+        width: 100% !important; max-width: 100% !important;
+        max-height: 92dvh !important; padding: 14px !important; border-radius: 0;
+    }
+    .modal-box h2 { font-size: 1.15rem !important; }
+    .modal-box p { font-size: 0.9rem !important; }
+    .lvlup-header { padding: 12px 14px; flex-wrap: wrap; gap: 6px; }
+    .lvlup-title, .lvlup-pts-bar { font-size: 0.9rem !important; }
+    .special-picker-grid { grid-template-columns: repeat(2, minmax(0,1fr)) !important; gap: 8px; }
+    .modal-cancel-btn { min-height: 44px; font-size: 0.85rem; }
+    .vault-lockdown-terminal { padding: 18px 14px !important; }
+    .vault-lockdown-head, .vault-lockdown-alert { font-size: 0.95rem !important; line-height: 1.5; }
+    .vault-lockdown-line, .vault-lockdown-rules { font-size: 0.85rem !important; line-height: 1.6; }
+    .vault-lockdown-actions { flex-direction: column !important; }
+    .vault-lockdown-actions .action-btn { width: 100% !important; min-height: 48px !important; }
+
+    /* ── LOADOUT / GEAR ── */
+    .gear-tab-header { padding: 12px; gap: 10px; }
+    .gear-tab-title { font-size: 1.1rem !important; }
+    .gear-tab-subtitle { font-size: 0.8rem !important; line-height: 1.4; }
+    .gear-stat-bar { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    .gear-stat-item { flex-direction: column; align-items: flex-start; gap: 4px; padding: 10px 12px; overflow: visible; min-width: 0; }
+    .gear-stat-label { font-size: 0.75rem !important; letter-spacing: 0.06em !important; white-space: normal; }
+    .gear-stat-val { font-size: 1.3rem !important; }
+    .gear-section-header, .gear-effects-header { flex-wrap: wrap; gap: 8px; padding: 12px; }
+    .gear-section-title, .gear-effects-title { font-size: 1rem !important; }
+    .gear-section-sub, .gear-effects-sub { display: block !important; flex-basis: 100%; font-size: 0.78rem; }
+    .gear-add-btn, .gear-effects-add-btn { min-height: 44px; font-size: 0.85rem; }
+    .gear-card-topbar { flex-wrap: wrap; gap: 8px; padding: 10px 12px; }
+    .gear-card-type-badge { font-size: 0.8rem; padding: 6px 10px; }
+    .gear-card-remove { min-height: 40px; padding: 8px 12px; font-size: 0.8rem; }
+    .gear-card-fields { padding: 12px; gap: 12px; }
+    .gear-field-row { grid-template-columns: 1fr !important; gap: 12px; }
+    .gear-field-label { font-size: 0.78rem !important; opacity: 0.8; }
+    .gear-field-input, .gear-field-select { min-height: 46px; font-size: 16px !important; padding: 10px; }
+    .gear-field-primary .gear-field-input { font-size: 18px !important; }
+    .gear-empty-state { font-size: 0.85rem; padding: 20px 12px; text-align: center; }
+
+    /* ── QUESTS / COLLECTIBLES / UNIQUES / BOOKS ── */
+    .uni-toggle-all-btn { min-height: 44px; font-size: 0.82rem; padding: 10px 14px; margin: 8px 0; }
+    .header-row { min-height: 50px; padding: 12px !important; gap: 8px; flex-wrap: wrap; }
+    .header-row h2 { font-size: 0.95rem !important; line-height: 1.35; }
+    .cat-pct { font-size: 0.82rem !important; }
+    .grid-tidy { grid-template-columns: 1fr !important; gap: 6px; }
+    .grid-item { min-height: 46px; padding: 10px 12px !important; font-size: 0.92rem !important; gap: 10px; flex-wrap: wrap; line-height: 1.4; }
+    .grid-item span[style*="font-size"] { font-size: 0.78rem !important; }
+    .bobble-name { flex-wrap: wrap; }
+    .bobble-loc { font-size: 0.8rem !important; white-space: normal !important; overflow: visible !important; text-overflow: clip !important; flex: 1 1 100%; }
+    .uni-add-btn { width: 40px; height: 40px; font-size: 1rem; margin-left: auto; }
+    .uni-section-header { flex-direction: column; align-items: stretch; gap: 8px; padding: 8px 0; }
+    .uni-section-header h2 { font-size: 1.05rem !important; }
+    .uni-filter-bar { padding: 10px 0 !important; gap: 6px; }
+    .uni-filter-btn { min-height: 42px; padding: 8px 12px; font-size: 0.82rem; }
+    .book-section { margin-bottom: 12px; }
+    .book-section-skill-inline { display: inline; font-size: 0.8rem; }
+    .book-copy-item { padding: 12px !important; font-size: 0.92rem; gap: 10px; flex-wrap: wrap; }
+    .book-copy-detail { font-size: 0.8rem !important; opacity: 0.7; flex: 1 1 100%; padding-left: 28px; }
+    .tag-marker { font-size: 0.92rem !important; }
+    .books-header, .skilllog-header { display: flex; flex-direction: column; align-items: stretch; gap: 8px; padding: 10px 0; }
+    .books-title, .skilllog-title { font-size: 1.1rem !important; }
+    .books-sub, .skilllog-sub { font-size: 0.8rem !important; line-height: 1.5; }
+    .books-count { font-size: 0.9rem; font-weight: bold; }
+
+    /* ── SKILL LOG ── */
+    .skilllog-summary { display: flex; flex-wrap: wrap; gap: 8px 14px; font-size: 0.85rem; padding: 10px 0; }
+    .skilllog-scroll { overflow-x: auto !important; -webkit-overflow-scrolling: touch; max-width: 100%; }
+    .skilllog-table { font-size: 0.82rem; }
+    .skilllog-th-skill, .skilllog-skill-name { font-size: 0.85rem !important; }
+    .skilllog-th-lvl, .skilllog-th-total, .skilllog-cell,
+    .skilllog-section-label, .skilllog-star, .skilllog-budget-total,
+    .skilllog-footnote { font-size: 0.78rem !important; }
+    .skilllog-footnote { opacity: 0.6; }
+
+    /* ── NOTES PANEL + CREDITS ── */
+    #right-panel-actions { grid-template-columns: 1fr 1fr; gap: 8px; }
+    #user-notes { min-height: 160px; font-size: 16px !important; }
+    .randomize-btn { width: 100%; min-height: 46px; font-size: 0.9rem; }
+    .credits-box { font-size: 0.8rem !important; line-height: 1.6; }
+    #notes-restore-btn { display: none !important; }
+
+    /* ── SHARE SHEET & COMPARE ── */
+    .share-sheet-textarea { font-size: 0.85rem !important; min-height: 50dvh; }
+    .compare-controls { gap: 8px; }
+    .cmp-select-label { flex: 1 1 100%; }
+    .cmp-select { min-height: 44px; font-size: 0.85rem !important; }
+    .cmp-diffs-label { min-height: 44px; font-size: 0.85rem !important; }
+    .compare-body { font-size: 0.8rem !important; }
+
+    /* ── VISIBLE KEYBOARD FOCUS ON TOUCH LAYOUT ── */
+    button:focus-visible, input:focus-visible, select:focus-visible,
+    textarea:focus-visible, [tabindex]:focus-visible, .skip-link:focus-visible {
+        outline: 3px solid var(--pip-color, #80ff9c) !important;
+        outline-offset: 2px !important;
+        box-shadow: 0 0 0 5px rgba(var(--pip-rgb, 128,255,156), 0.25) !important;
+    }
+}
+
+@media (max-width: 479px) {
+    .char-banner-spec { grid-template-columns: repeat(4, minmax(0,1fr)); }
+    .tag-grid { grid-template-columns: 1fr; }
+    .gear-stat-bar { grid-template-columns: 1fr 1fr; }
+    .perk-card-actions { grid-template-columns: 1fr; }
+    .mobile-nav-btn span { font-size: 0.68rem !important; }
+
+    /* ── SKILL LOG: STACKED CARDS INSTEAD OF WIDE TABLE ── */
+    .skilllog-scroll { display: none !important; }
+    .skilllog-cards { display: block; }
+    .skilllog-card-section {
+        font-size: 0.82rem !important; letter-spacing: 0.1em; font-weight: bold;
+        color: var(--pip-color); padding: 10px 0 6px;
+        border-top: 1px solid rgba(var(--pip-rgb), 0.14);
+    }
+    .skilllog-card-section:first-child { border-top: none; padding-top: 2px; }
+    .skilllog-card {
+        border: 1px solid rgba(var(--pip-rgb), 0.16); border-radius: 4px;
+        background: rgba(var(--pip-rgb), 0.03); padding: 10px 12px; margin-bottom: 8px;
+    }
+    .skilllog-card-tagged { border-color: rgba(255, 208, 128, 0.3); background: rgba(255, 208, 128, 0.04); }
+    .skilllog-card-head {
+        display: flex; align-items: baseline; justify-content: space-between;
+        gap: 8px; flex-wrap: wrap; margin-bottom: 8px;
+    }
+    .skilllog-card-name { font-size: 0.95rem !important; font-weight: bold; color: rgba(200,255,210,0.9); }
+    .skilllog-card-tagged .skilllog-card-name { color: #ffd080; }
+    .skilllog-card-stats { font-size: 0.78rem !important; color: rgba(200,255,210,0.65); letter-spacing: 0.04em; }
+    .skilllog-card-stats b { color: var(--pip-color); }
+    .skilllog-card-tagged .skilllog-card-stats b { color: #ffd080; }
+    .skilllog-card-gains { display: flex; flex-wrap: wrap; gap: 6px; }
+    .skilllog-chip {
+        display: inline-block; padding: 5px 8px; border-radius: 3px;
+        font-size: 0.78rem !important; line-height: 1.3;
+        color: #80ffb0; background: rgba(128, 255, 176, 0.1);
+        border: 1px solid rgba(128, 255, 176, 0.2);
+    }
+    .skilllog-chip-tagged { color: #ffd080; background: rgba(255, 208, 128, 0.12); border-color: rgba(255, 208, 128, 0.28); }
+    .skilllog-chip-budget { color: rgba(200,255,210,0.65); background: rgba(var(--pip-rgb), 0.06); border-color: rgba(var(--pip-rgb), 0.14); }
+    .skilllog-chip-empty { color: rgba(255,255,255,0.45); background: transparent; border-color: rgba(255,255,255,0.12); }
+
+    /* ── COMPARE: STACKED A / B ROWS ON NARROW PHONES ── */
+    .cmp-col-heads { display: none; }
+    .cmp-row { grid-template-columns: 1fr; gap: 3px; padding: 7px 8px; }
+    .cmp-cell::before { content: 'A: '; color: #60d0ff; font-weight: bold; }
+    .cmp-cell + .cmp-cell::before { content: 'B: '; color: #ffd860; }
+}
+
+@media (max-width: 1024px) and (orientation: landscape) {
+    body { padding-bottom: calc(56px + env(safe-area-inset-bottom, 0px)) !important; }
+    .mobile-bottom-nav { height: calc(52px + env(safe-area-inset-bottom, 0px)); }
+    .mobile-nav-btn { min-height: 48px; font-size: 1.05rem; }
+    .mobile-nav-btn span { font-size: 0.66rem !important; }
+}
+
+/* COMPARE entry buttons — compact so the label never creeps past its box */
+.cmp-open-btn {
+    font-size: 0.75rem !important;
+    letter-spacing: 0.04em !important;
+    padding: 6px 10px !important;
+    line-height: 1.4;
+    white-space: nowrap;
+    width: auto;
+    flex: 0 0 auto;
 }
