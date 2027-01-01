@@ -457,6 +457,7 @@
                 </select>
             </label>
         </div>
+        <div id="bm-backup-status" class="bm-backup-status"></div>
         <div id="builds-list" style="max-height:400px; overflow-y:auto; margin-bottom:12px;"></div>
         <div class="bm-footer">
             <button class="action-btn" onclick="saveCurrentBuild()" style="border-color:#60d0ff; color:#60d0ff;">💾 SAVE CURRENT BUILD</button>
@@ -480,10 +481,12 @@
             PLAIN-TEXT SUMMARY — COPY FOR DISCORD, REDDIT, OR NOTES
         </div>
         <textarea id="share-sheet-text" class="share-sheet-textarea" readonly spellcheck="false"></textarea>
-        <div style="display:flex; gap:8px; justify-content:flex-end; margin-top:10px; flex-wrap:wrap;">
-            <button class="action-btn" onclick="printShareSheet()" style="font-size:0.72rem;">🖨 PRINT</button>
-            <button class="action-btn" onclick="copyDiscordShare()" style="border-color:#c0a0ff; color:#c0a0ff; font-size:0.72rem;">💬 COPY FOR DISCORD</button>
-            <button class="action-btn" onclick="copyShareSheet()" style="border-color:var(--pip-color); color:var(--pip-color); font-size:0.72rem;">📋 COPY TEXT</button>
+        <div id="share-discord-info" class="share-discord-info" aria-live="polite"></div>
+        <div class="share-footer">
+            <button class="action-btn" onclick="printShareSheet()">🖨 PRINT</button>
+            <button class="action-btn" onclick="copyDiscordShare(1)" style="border-color:#c0a0ff; color:#c0a0ff;">💬 COPY FOR DISCORD</button>
+            <span id="share-discord-parts" class="share-discord-parts"></span>
+            <button class="action-btn" onclick="copyShareSheet()" style="border-color:var(--pip-color); color:var(--pip-color);">📋 COPY TEXT</button>
             <button class="action-btn" onclick="closeShareSheet()">CLOSE</button>
         </div>
     </div>
@@ -648,15 +651,23 @@
                 </div>
                 <button id="undo-btn" onclick="undoLastAction()" title="NOTHING TO UNDO" disabled>↩ UNDO</button>
                 <button onclick="purgeMemory()" class="nuke-btn" aria-label="Reset current build" title="RESET CURRENT BUILD (Saved builds in Build Manager will be preserved)">☢</button>
+                <input type="text" id="omni-search" class="omni-search" placeholder="⌕ SEARCH ANYTHING (PRESS /)" aria-label="Search anything" autocomplete="off" spellcheck="false">
+                <button id="omni-search-btn" class="popout-btn" onclick="openOmniSearch()" title="SEARCH ANYTHING — PERKS, TRAITS, ITEMS, SCREENS, TOOLS, THEMES">⌕ ALL</button>
+                <button id="char-panel-btn" class="popout-btn" onclick="toggleCharPanel()" aria-expanded="false" title="OPEN S.P.E.C.I.A.L. AND IDENTITY POP-OUT">🧬 SPECIAL</button>
+                <button id="notes-restore-btn" class="popout-btn" onclick="toggleNotesLog()" aria-expanded="false" title="OPEN NOTES AND QUICK TOOLS POP-OUT">📓 NOTES</button>
             </div>
         </div>
         <!-- Banners sit BELOW header bar, inside main-panel -->
     </header>
+    <div id="char-panel-backdrop" class="popout-backdrop" onclick="toggleCharPanel(false)"></div>
+    <div id="notes-drawer-backdrop" class="popout-backdrop" onclick="toggleNotesLog(false)"></div>
+    <button id="notes-collapsed-tab" class="notes-restore-btn" onclick="toggleNotesHide(false)" title="SHOW DWELLER_NOTES.LOG" style="display:none;">📓 ▸ NOTES</button>
 
-    <section class="left-panel" id="main-content" role="main" aria-label="Character Build Panel">
+    <section class="left-panel char-drawer" id="main-content" role="region" aria-label="Character Build Panel">
+        <button class="popout-close-btn" onclick="toggleCharPanel(false)" aria-label="Close SPECIAL panel" title="CLOSE">✕ CLOSE SPECIAL</button>
         <div class="scroll-v">
             <div class="left-identity-block">
-                <div class="left-label">SUBJECT</div>
+                <div class="left-label">SUBJECT <span id="unsaved-badge" class="unsaved-badge" style="display:none;" aria-live="polite">● UNSAVED CHANGES</span></div>
                 <input type="text" id="char-name" placeholder="DESIGNATION..." class="char-name-input">
                 <div class="left-label" style="margin-top:8px;">KARMA</div>
                 <div id="karma-selector" class="karma-selector"></div>
@@ -977,10 +988,11 @@
         <div id="tab-books" class="tab-content scroll-v" style="display:none;"></div>
     </section>
 
-    <section class="right-panel">
+    <section class="right-panel notes-drawer" id="notes-panel" role="region" aria-label="Notes and quick tools">
         <h2 style="margin-top:0; display:flex; align-items:center; gap:8px;">
             DWELLER_NOTES.LOG
-            <button id="notes-toggle-btn" class="notes-toggle-btn" onclick="toggleNotesLog()" title="HIDE NOTES LOG — GIVE THE OVERVIEW ROOM TO BREATHE" style="margin-left:auto;">▸ HIDE</button>
+            <button id="notes-hide-btn" class="notes-toggle-btn" onclick="toggleNotesHide()" title="HIDE NOTES PANEL" style="margin-left:auto;">▸ HIDE</button>
+            <button id="notes-toggle-btn" class="notes-toggle-btn" onclick="toggleNotesLog()" title="OPEN NOTES AS A POP-OUT PANEL" style="margin-left:4px;">▸ POP OUT</button>
         </h2>
         <div style="display:grid; grid-template-columns:1fr 1fr; gap:5px; margin-bottom:0;" id="right-panel-actions">
             <button class="action-btn" style="margin-bottom:0; font-size:0.65rem;" onclick="exportBuild()">📥 EXPORT</button>
@@ -1052,7 +1064,15 @@
             <div style="font-size: 0.65rem; border-top:1px dotted var(--pip-color); margin-top:5px; padding-top:4px;"><b>CREATED AND MAINTAINED BY GASSY</b></div>
         </div>
     </section>
-    <button id="notes-restore-btn" class="notes-restore-btn" onclick="toggleNotesLog()" title="SHOW DWELLER_NOTES.LOG" style="display:none;">📓 ▸ NOTES</button>
+</div>
+
+<!-- UNIVERSAL SEARCH — FIND ANYTHING IN THE PLANNER -->
+<div id="omni-search-modal" class="omni-overlay" style="display:none;" role="dialog" aria-modal="true" aria-label="Search anything" onclick="if(event.target===this)closeOmniSearch()">
+    <div class="omni-box">
+        <div class="omni-head">⌕ SEARCH ANYTHING <span class="omni-hint">ESC TO EXIT • ↑↓ TO NAVIGATE • ↵ TO RUN</span></div>
+        <input type="text" id="omni-input" class="omni-input" placeholder="PERKS, TRAITS, ITEMS, SCREENS, TOOLS, THEMES..." autocomplete="off" spellcheck="false">
+        <div id="omni-results" class="omni-results"></div>
+    </div>
 </div>
 
     <!-- HARDERCORE VAULT LOCKDOWN CONFIRMATION -->
@@ -1084,7 +1104,11 @@
     </div>
 
     <script src="data.js"></script>
-<script src="scripts.js"></script>
+<script src="core.js"></script>
+<script src="traits.js"></script>
+<script src="render.js"></script>
+<script src="rules.js"></script>
+<script src="modals.js"></script>
 
 <!-- Toast Notification Container -->
 <div id="toast-container" class="toast-container"></div>

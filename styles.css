@@ -7679,6 +7679,70 @@ body.theme-arch-the-monster {
         repeating-linear-gradient(0deg, transparent, transparent 3px, rgba(0,0,0,.06) 3px, rgba(0,0,0,.06) 4px);
 }
 
+/* ── The Gunslinger — saddle leather, horizon + cylinder ring ────── */
+body.theme-arch-the-gunslinger {
+    --pip-color: #c8743a;
+    --pip-rgb: 200,116,58;
+    --pip-bg: #0d0804;
+    --pip-bg-2: #17100a;
+    --pip-bg-3: #0a0603;
+    --pip-border: #3c2414;
+    --glow-sm: 0 0 6px rgba(200,116,58,.28);
+    --glow-md: 0 0 14px rgba(200,116,58,.22);
+    --glow-lg: 0 0 28px rgba(200,116,58,.16);
+    --tc-r: 200; --tc-g: 116; --tc-b: 58;
+}
+body.theme-arch-the-gunslinger {
+    background-image:
+        repeating-linear-gradient(0deg, transparent, transparent 76px, rgba(200,116,58,.035) 76px 77px),
+        radial-gradient(circle at 82% 22%, transparent 0 46px, rgba(200,116,58,.05) 46px 47px, transparent 47px 62px, rgba(200,116,58,.025) 62px 63px, transparent 63px),
+        radial-gradient(ellipse at 50% 100%, rgba(80,38,12,.36) 0%, transparent 62%),
+        repeating-linear-gradient(0deg, transparent, transparent 3px, rgba(0,0,0,.06) 3px, rgba(0,0,0,.06) 4px);
+}
+
+/* ── The Bogeyman — blacked-out redacted file, crimson stamp ────────── */
+body.theme-arch-the-bogeyman {
+    --pip-color: #d64a5e;
+    --pip-rgb: 214,74,94;
+    --pip-bg: #050505;
+    --pip-bg-2: #0c0a0a;
+    --pip-bg-3: #020202;
+    --pip-border: #2c1418;
+    --glow-sm: 0 0 6px rgba(214,74,94,.24);
+    --glow-md: 0 0 14px rgba(214,74,94,.18);
+    --glow-lg: 0 0 28px rgba(214,74,94,.12);
+    --tc-r: 214; --tc-g: 74; --tc-b: 94;
+}
+body.theme-arch-the-bogeyman {
+    background-image:
+        repeating-linear-gradient(0deg, transparent, transparent 41px, rgba(214,74,94,.045) 41px 42px, transparent 42px 88px),
+        linear-gradient(90deg, transparent 0 12%, #000 12% 46%, transparent 46% 61%, #000 61% 91%, transparent 91%),
+        radial-gradient(ellipse at 74% 18%, rgba(120,20,35,.10) 0%, transparent 55%),
+        repeating-linear-gradient(0deg, transparent, transparent 3px, rgba(0,0,0,.10) 3px, rgba(0,0,0,.10) 4px);
+}
+
+/* ── The Adamant — X-uniform cobalt and gold, adamantium X lattice ──── */
+body.theme-arch-the-adamant {
+    --pip-color: #4076f0;
+    --pip-rgb: 64,118,240;
+    --pip-bg: #040714;
+    --pip-bg-2: #091126;
+    --pip-bg-3: #03050f;
+    --pip-border: #a67c16;
+    --glow-sm: 0 0 6px rgba(64,118,240,.30);
+    --glow-md: 0 0 14px rgba(64,118,240,.22);
+    --glow-lg: 0 0 28px rgba(64,118,240,.16);
+    --tc-r: 64; --tc-g: 118; --tc-b: 240;
+}
+body.theme-arch-the-adamant {
+    background-image:
+        repeating-linear-gradient(45deg, transparent, transparent 46px, rgba(64,118,240,.055) 46px 48px, transparent 48px 96px),
+        repeating-linear-gradient(-45deg, transparent, transparent 46px, rgba(242,204,24,.035) 46px 48px, transparent 48px 96px),
+        linear-gradient(90deg, rgba(242,204,24,.05) 0 18px, transparent 18px 82%, rgba(242,204,24,.05) 82%),
+        radial-gradient(ellipse at 50% 0%, rgba(64,118,240,.16) 0%, transparent 62%),
+        repeating-linear-gradient(0deg, transparent, transparent 3px, rgba(0,0,0,.06) 3px, rgba(0,0,0,.06) 4px);
+}
+
 /* ── HUD panel: active archetype row ─────────────────────────────── */
 .hud-archetype-theme {
     display: flex;
@@ -8769,6 +8833,11 @@ body.theme-vault-lockdown::after {
     font-family: var(--font-main, monospace); font-size: 0.78rem;
 }
 .bm-util-btn { font-size: 0.72rem !important; }
+.bm-backup-status {
+    font-size: 0.76rem; letter-spacing: 0.05em; color: rgba(96,208,255,0.65);
+    margin: 0 0 10px;
+}
+.bm-backup-status.warn { color: #ffd860; }
 .build-hc-badge {
     background: #ff3b28; color: #0d0202; padding: 1px 5px;
     font-size: 0.68rem; font-weight: bold; margin-left: 6px; letter-spacing: 0.05em;
@@ -8812,10 +8881,40 @@ body.theme-vault-lockdown::after {
     #build-manager-modal .bm-footer > button { flex: 1 1 calc(50% - 4px); }
 }
 
+/* Unsaved changes marker */
+.unsaved-badge {
+    color: #ffd860; margin-left: 8px; font-size: 0.8rem; letter-spacing: 0.06em;
+}
+
 /* Hardercore before level 2 — still switchable back to normal */
 .hardercore-toggle.hc-undoable {
     text-decoration: underline dotted rgba(255,140,100,0.7);
     text-underline-offset: 3px;
+}
+
+/* Share sheet — Discord char count, part buttons, consistent footer buttons */
+.share-discord-info {
+    font-size: 0.76rem; letter-spacing: 0.05em; color: #c0a0ff; margin: 8px 0;
+}
+.share-footer { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; }
+.share-discord-parts { display: inline-flex; gap: 8px; flex-wrap: wrap; }
+#share-sheet-modal button {
+    font-family: var(--font-main, monospace) !important;
+    font-size: 0.78rem !important; font-weight: bold !important;
+    letter-spacing: 0.04em !important; height: 36px; min-height: 36px !important;
+    padding: 6px 10px !important; white-space: nowrap;
+}
+#share-sheet-modal .lvlup-close { padding: 0 !important; width: 36px; }
+@media (max-width: 1024px) {
+    #share-sheet-modal button {
+        height: 44px; min-height: 44px !important;
+        font-size: 0.82rem !important; padding: 8px 10px !important;
+    }
+    #share-sheet-modal .lvlup-close { width: 44px; }
+    .share-footer > button, .share-discord-parts > button { flex: 1 1 150px; }
+}
+@media (max-width: 480px) {
+    .share-footer > button, .share-discord-parts > button { flex: 1 1 100%; }
 }
 
 /* SEARCH polish — clear button beside every search box */
@@ -8831,4 +8930,343 @@ body.theme-vault-lockdown::after {
 .search-clear-btn:hover { border-color: var(--pip-color); color: var(--pip-color); }
 @media (max-width: 1024px) {
     .search-clear-btn { min-width: 44px; min-height: 44px; font-size: 0.9rem !important; }
+}
+
+/* ═══════════════════════════════════════════════════════════════════════
+   INTEGRATED ON ORIGINAL LAYOUT: UNIVERSAL SEARCH + POP-OUT MODULES
+   Original 3-column grid, header tabs, and all 20 themes stay intact.
+   Colors/fonts flow through the existing theme tokens.
+   ═══════════════════════════════════════════════════════════════════════ */
+.omni-search {
+    flex: 1 1 200px;
+    min-width: 120px;
+    min-height: 30px;
+    padding: 4px 9px;
+    border: 1px solid var(--pip-border);
+    background: rgba(var(--pip-rgb, 40, 255, 40), 0.04);
+    color: var(--pip-color);
+    font-family: inherit;
+    font-size: 12px !important;
+    letter-spacing: 0.04em;
+}
+.omni-search::placeholder { color: rgba(var(--pip-rgb, 40, 255, 40), 0.55); }
+.omni-search:focus { outline: none; border-color: var(--pip-color); box-shadow: 0 0 8px rgba(var(--pip-rgb, 40, 255, 40), 0.2); }
+.popout-btn, #notes-restore-btn {
+    position: static !important;
+    display: inline-block !important;
+    transform: none !important;
+    flex: 0 0 auto;
+    min-height: 30px;
+    padding: 4px 9px;
+    border: 1px solid var(--pip-border);
+    background: rgba(var(--pip-rgb, 40, 255, 40), 0.04);
+    color: var(--pip-color);
+    font-size: 12px;
+    font-weight: bold;
+    letter-spacing: 0.05em;
+    white-space: nowrap;
+    cursor: pointer;
+}
+.popout-btn:hover, #notes-restore-btn:hover,
+.popout-btn[aria-expanded="true"] {
+    border-color: var(--pip-color);
+    background: rgba(var(--pip-rgb, 40, 255, 40), 0.12);
+}
+
+/* Slide-over backdrops */
+.popout-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 55;
+    display: none;
+    background: rgba(0, 0, 0, 0.65);
+}
+body.char-panel-open #char-panel-backdrop,
+body.notes-drawer-open #notes-drawer-backdrop { display: block; }
+
+/* Desktop (≥1201px): keep the original 3-column layout in normal flow.
+   The pop-out buttons float the panel over the grid without shifting it. */
+@media (min-width: 1201px) {
+    .popout-close-btn { display: none; }
+    body.char-panel-open .char-drawer,
+    body.notes-drawer-open .notes-drawer {
+        position: fixed;
+        top: 0;
+        bottom: 0;
+        width: min(420px, 94vw);
+        height: 100vh;
+        z-index: 60;
+        transform: none !important;
+    }
+    body.char-panel-open .char-drawer {
+        left: 0;
+        right: auto;
+        box-shadow: 6px 0 30px rgba(0, 0, 0, 0.7);
+    }
+    body.notes-drawer-open .notes-drawer {
+        right: 0;
+        left: auto;
+        box-shadow: -6px 0 30px rgba(0, 0, 0, 0.7);
+    }
+    body.char-panel-open .char-drawer .popout-close-btn,
+    body.notes-drawer-open .notes-drawer .popout-close-btn { display: block; }
+    /* Reserve the vacated column so the other columns never jump */
+    body.char-panel-open .main-panel,
+    body.notes-drawer-open .main-panel { grid-column: 2; grid-row: 2; }
+    body.char-panel-open .right-panel,
+    body.notes-drawer-open .right-panel { grid-column: 3; grid-row: 2; }
+    body.notes-drawer-open .left-panel { grid-column: 1; grid-row: 2; }
+}
+
+/* Laptop / tablet / phone (≤1200px): panels become off-canvas pop-outs */
+@media (max-width: 1200px) {
+    body .char-drawer, body .notes-drawer {
+        position: fixed;
+        top: 0;
+        bottom: 0;
+        z-index: 60;
+        width: min(420px, 94vw);
+        max-width: 94vw;
+        height: 100vh;
+        max-height: 100vh;
+        display: flex;
+        flex-direction: column;
+        overflow: hidden;
+        padding: 0 !important;
+        transition: transform 0.2s ease;
+    }
+    body .char-drawer {
+        left: 0;
+        right: auto;
+        transform: translateX(-105%);
+        box-shadow: 6px 0 30px rgba(0, 0, 0, 0.7);
+    }
+    body .notes-drawer {
+        right: 0;
+        left: auto;
+        transform: translateX(105%);
+        box-shadow: -6px 0 30px rgba(0, 0, 0, 0.7);
+    }
+    body.char-panel-open .char-drawer,
+    body.notes-drawer-open .notes-drawer { transform: translateX(0); }
+    body.char-panel-open, body.notes-drawer-open { overflow: hidden !important; }
+}
+
+.char-drawer .scroll-v, .notes-drawer .scroll-v {
+    height: auto !important;
+    max-height: none !important;
+    flex: 1 1 auto;
+    overflow-y: auto !important;
+    overflow-x: hidden !important;
+    padding: 12px 14px !important;
+}
+.popout-close-btn {
+    flex: 0 0 auto;
+    min-height: 36px;
+    padding: 6px 12px;
+    border-bottom: 1px solid var(--pip-border);
+    background: rgba(var(--pip-rgb, 40, 255, 40), 0.05);
+    color: var(--pip-color);
+    font-size: 12px;
+    font-weight: bold;
+    letter-spacing: 0.06em;
+    text-align: right;
+    cursor: pointer;
+    z-index: 2;
+}
+
+/* Universal search overlay */
+.omni-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 9500;
+    display: flex;
+    align-items: flex-start;
+    justify-content: center;
+    padding-top: 12vh;
+    background: rgba(0, 0, 0, 0.78);
+}
+.omni-box {
+    width: min(640px, 94vw);
+    border: 2px solid var(--pip-color);
+    background: var(--pip-bg-2);
+    box-shadow: 0 0 30px rgba(var(--pip-rgb, 40, 255, 40), 0.25);
+    overflow: hidden;
+}
+.omni-head {
+    padding: 8px 12px;
+    border-bottom: 1px solid var(--pip-border);
+    background: rgba(var(--pip-rgb, 40, 255, 40), 0.08);
+    color: var(--pip-color);
+    font-size: 12px;
+    font-weight: bold;
+    letter-spacing: 0.08em;
+}
+.omni-hint { float: right; font-size: 10px; opacity: 0.65; font-weight: normal; }
+.omni-input {
+    width: 100%;
+    height: 48px;
+    padding: 8px 12px;
+    border: none;
+    border-bottom: 1px solid var(--pip-border);
+    background: var(--pip-bg);
+    color: var(--pip-color);
+    font-size: 16px !important;
+}
+.omni-results { max-height: 55vh; overflow-y: auto; padding: 6px; }
+.omni-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    min-height: 38px;
+    padding: 6px 10px;
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--pip-color);
+    font-size: 13px;
+    text-align: left;
+    cursor: pointer;
+}
+.omni-item:hover, .omni-item.active {
+    border-color: var(--pip-border);
+    background: rgba(var(--pip-rgb, 40, 255, 40), 0.12);
+}
+.omni-empty { padding: 14px; font-size: 12px; opacity: 0.7; text-align: center; }
+
+@media (min-width: 1201px) and (max-width: 1560px) {
+    .os-title { padding: 0 10px 0 6px; }
+    .os-title-sub { display: none; }
+}
+
+@media (max-width: 1024px) {
+    .omni-search { flex: 1 1 100%; min-height: 44px; font-size: 13px !important; }
+    .popout-btn, #notes-restore-btn { min-height: 44px; flex: 1 1 130px; font-size: 13px; }
+    body .char-drawer, body .notes-drawer { width: 100vw; max-width: 100vw; height: 100dvh; max-height: 100dvh; }
+    .popout-close-btn { min-height: 44px; font-size: 13px; }
+    .omni-input { font-size: 16px !important; }
+    .omni-item { min-height: 44px; }
+    .omni-hint { display: none; }
+}
+
+/* ═══════════════════════════════════════════════════════════════════
+   STAGE 94: NOTES HIDE TAB + SPACED SKILLS HEADER BUTTONS
+   ═══════════════════════════════════════════════════════════════════ */
+#notes-hide-btn { flex: 0 0 auto; }
+#notes-collapsed-tab {
+    display: none;
+    position: fixed;
+    right: 0;
+    top: 50%;
+    transform: translateY(-50%);
+    z-index: 999;
+    padding: 16px 7px;
+    background: var(--pip-bg-3);
+    border: 1px solid var(--pip-border);
+    border-right: none;
+    color: var(--pip-color);
+    font-size: 0.58rem;
+    letter-spacing: 1.5px;
+    opacity: 0.7;
+    writing-mode: vertical-rl;
+    cursor: pointer;
+}
+#notes-collapsed-tab:hover {
+    opacity: 1;
+    background: rgba(var(--pip-rgb, 40, 255, 40), 0.08);
+}
+/* A notes pop-out still works even when the desktop tab is hidden */
+body.notes-collapsed.notes-drawer-open .right-panel { display: flex; }
+@media (min-width: 1201px) {
+    body.notes-collapsed .wrapper { grid-template-columns: max(260px, var(--left-w)) 1fr 0px; }
+}
+@media (max-width: 1200px) {
+    body.notes-collapsed .wrapper { grid-template-columns: 240px 1fr; }
+    #notes-collapsed-tab { display: none !important; }
+}
+@media (max-width: 1024px) {
+    #notes-collapsed-tab { min-height: 44px; font-size: 11.5px !important; }
+    #notes-hide-btn, #notes-toggle-btn { min-height: 44px; }
+}
+
+/* Skills header: space out LVL UP / ROLLBACK / VENTURE TO THE MOJAVE */
+.char-sheet-skills-col .cs-header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 8px;
+    row-gap: 8px;
+}
+.char-sheet-skills-col .cs-label { margin-right: auto; }
+.char-sheet-skills-col .cs-header > button {
+    flex: 0 0 auto;
+    margin-left: 0;
+    min-height: 32px;
+    padding: 5px 10px;
+    font-size: 0.75rem;
+    white-space: nowrap;
+}
+.char-sheet-skills-col #lvlup-open-btn {
+    display: inline-flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+}
+@media (max-width: 1024px) {
+    .char-sheet-skills-col .cs-header > button {
+        min-height: 44px;
+        font-size: 0.82rem !important;
+        padding: 8px 10px !important;
+    }
+}
+
+/* ═══════════════════════════════════════════════════════════════════
+   STAGE 95: PREDICTIVE TEXT DROPDOWN FOR ALL SEARCH BARS
+   ═══════════════════════════════════════════════════════════════════ */
+.predict-menu {
+    position: fixed;
+    z-index: 9600;
+    display: none;
+    max-height: 260px;
+    overflow-y: auto;
+    padding: 4px;
+    border: 1px solid var(--pip-color);
+    background: var(--pip-bg-2);
+    box-shadow: 0 6px 22px rgba(0, 0, 0, 0.78);
+}
+.predict-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    min-height: 34px;
+    padding: 5px 8px;
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--pip-color);
+    font-family: inherit;
+    font-size: 12px;
+    text-align: left;
+    cursor: pointer;
+}
+.predict-item:hover, .predict-item.active {
+    border-color: var(--pip-border);
+    background: rgba(var(--pip-rgb, 40, 255, 40), 0.12);
+}
+.predict-item span:first-child {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.predict-hint {
+    margin-left: auto;
+    flex: 0 0 auto;
+    font-size: 10px;
+    opacity: 0.6;
+}
+@media (max-width: 1024px) {
+    .predict-item { min-height: 44px; font-size: 13px; }
+    .predict-hint { display: none; }
 }
